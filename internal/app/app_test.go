@@ -351,6 +351,14 @@ func TestShouldSkipDelayedScheduleRun(t *testing.T) {
 			wantSkip: true,
 		},
 		{
+			name:         "allows delayed schedule fallback when last post was 85m ago (outside 45m anti-burst window)",
+			triggerEvent: "schedule",
+			stories: []storage.SentStoryRecord{
+				{Title: "Earlier", SentAt: now.Add(-85 * time.Minute)},
+			},
+			wantSkip: false,
+		},
+		{
 			name:         "allows delayed schedule fallback when last post was 2h ago",
 			triggerEvent: "schedule",
 			stories: []storage.SentStoryRecord{

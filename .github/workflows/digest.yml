@@ -2,8 +2,9 @@ name: Danish News Bot - Weekly Sunday Digest
 
 on:
   schedule:
-    # 20:15 Denmark time (19:15 UTC winter CET) every Sunday (off-peak minute offset to avoid queue delays)
-    - cron: '15 19 * * 0'
+    # 14:15 Denmark time (13:15 UTC winter CET / 15:15 CEST summer) every Sunday.
+    # Scheduled early so even a 5-7h GitHub Actions queue delay lands Sunday evening before 22:30 quiet hours.
+    - cron: '15 13 * * 0'
   workflow_dispatch: { }
 
 concurrency:

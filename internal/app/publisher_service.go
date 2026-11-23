@@ -36,7 +36,7 @@ func getPublishLimit() int {
 	return 1
 }
 
-const scheduleAntiBurstWindow = 90 * time.Minute
+const scheduleAntiBurstWindow = 45 * time.Minute
 
 // ShouldSkipDelayedScheduleRun prevents a delayed GitHub Actions `schedule` cron
 // from double-posting right after an on-time Cloudflare Worker (`repository_dispatch`) run.
@@ -446,18 +446,20 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 }
 
 // processReadyDelayedPosts checks the delayed posts queue and sends any ready posts to Telegram.
-func processReadyDelayedPosts(ctx context.Context, cfg *config.Config, cacheAdapter CacheAdapter, m *metrics.Metrics, supabase *storage.SupabaseClient) {
+// Returns the number of delayed posts successfully published.
+func processReadyDelayedPosts(ctx context.Context, cfg *config.Config, cacheAdapter CacheAdapter, m *metrics.Metrics, supabase *storage.SupabaseClient) int {
 	ready, err := cacheAdapter.GetReadyDelayedPosts(ctx)
 	if err != nil {
 		logger.Warn("Failed to check delayed posts queue", "error", err)
-		return
+		return 0
 	}
 	if len(ready) == 0 {
-		return
+		return 0
 	}
 
 	logger.Info("Found ready delayed posts to publish", "count", len(ready))
 	tgPublisher := publisher.NewTelegramPublisher(cfg, cacheAdapter, m)
+	publishedCount := 0
 
 	for _, dp := range ready {
 		var n news.News
@@ -476,6 +478,7 @@ func processReadyDelayedPosts(ctx context.Context, cfg *config.Config, cacheAdap
 		logger.Info("Publishing delayed high-impact post", "title", dp.Title, "hash", dp.Hash)
 		_, success := tgPublisher.Publish(ctx, n, dp.Hash)
 		if success {
+			publishedCount++
 			_ = cacheAdapter.MarkDelayedPostSent(dp.ID)
 			if supabase != nil {
 				saveToSupabase(ctx, cacheAdapter, supabase, dp.Hash, n)
@@ -486,6 +489,7 @@ func processReadyDelayedPosts(ctx context.Context, cfg *config.Config, cacheAdap
 			_ = cacheAdapter.MarkDelayedPostFailed(dp.ID, "telegram publish failed")
 		}
 	}
+	return publishedCount
 }
 
 // ApplyCategoryAntiFatigue penalizes candidate score by 15 if the last published story was in the same

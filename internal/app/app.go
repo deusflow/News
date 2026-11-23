@@ -366,11 +366,8 @@ func (a *App) Run(ctx context.Context) {
 			syncPendingToSupabase(ctx, a.cacheAdapter, a.supabaseClient)
 		}
 
-		// 4.3 Публикация отложенных важных новостей (Delayed Posts Queue)
-		processReadyDelayedPosts(ctx, a.cfg, a.cacheAdapter, a.metrics, a.supabaseClient)
-
-		// 4.4 Anti-burst guard for delayed GitHub Actions `schedule` fallback runs:
-		// if Cloudflare Worker (`repository_dispatch`) already published within 90m, skip without spending AI quota.
+		// 4.3 Anti-burst guard for delayed GitHub Actions `schedule` fallback runs:
+		// check BEFORE publishing delayed posts so a delayed cron never bursts on top of a recent post.
 		if triggerEvent := os.Getenv("TRIGGER_EVENT"); strings.EqualFold(strings.TrimSpace(triggerEvent), "schedule") {
 			if recentStories, err := a.cacheAdapter.GetRecentStories(24 * time.Hour); err == nil {
 				if skip, elapsed := ShouldSkipDelayedScheduleRun(triggerEvent, recentStories, time.Now()); skip {
@@ -381,6 +378,16 @@ func (a *App) Run(ctx context.Context) {
 					return
 				}
 			}
+		}
+
+		// 4.4 Публикация отложенных важных новостей (Delayed Posts Queue).
+		// Если в этом запуске уже опубликован отложенный пост, завершаем цикл без свежего парсинга,
+		// чтобы не отправлять два поста подряд с разницей в пару минут и не тратить AI-квоту впустую.
+		if publishedDelayed := processReadyDelayedPosts(ctx, a.cfg, a.cacheAdapter, a.metrics, a.supabaseClient); publishedDelayed > 0 {
+			logger.Info("Delayed high-impact post published; skipping fresh scrape in same run to avoid double-posting",
+				"published_delayed", publishedDelayed)
+			a.metrics.SetLastRun()
+			return
 		}
 	} else {
 		logger.Info("🧪 Dry-run mode active: skipping DLQ, Supabase sync, delayed queue, Telegram publish, and DB writes")

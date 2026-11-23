@@ -600,6 +600,18 @@ keywords:
   - word: "folkeskolen"
     category: "education"
     weight: 25
+  - word: "undervisningsministeriet"
+    category: "education"
+    weight: 18
+  - word: "højesteret"
+    category: "politics"
+    weight: 18
+  - word: "ghettoområde"
+    category: "society"
+    weight: 16
+  - word: "ghettolov"
+    category: "society"
+    weight: 16
   - word: "skolebørn"
     category: "education"
     weight: 25

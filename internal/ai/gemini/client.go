@@ -56,7 +56,8 @@ func NewClient(apiKeys []string, modelName string) (*Client, error) {
 	}
 
 	var fallbacks []string
-	for _, fb := range []string{"gemini-3.6-flash", "gemini-3.5-flash-lite"} {
+	// Try fast flash-lite first when primary 3.8-flash is overloaded; keep 3.6-flash as final backup.
+	for _, fb := range []string{"gemini-3.5-flash-lite", "gemini-3.6-flash"} {
 		if !strings.EqualFold(fb, modelName) {
 			fallbacks = append(fallbacks, fb)
 		}

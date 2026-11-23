@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/deusflow/News/internal/ai"
+	"github.com/deusflow/News/internal/config"
 	"github.com/deusflow/News/internal/rss"
 	"github.com/mmcdole/gofeed"
 )
@@ -310,6 +311,15 @@ func TestHasDomesticDanishSourceContext(t *testing.T) {
 	}
 	if !hasDomesticDanishSourceContext("TV Midtvest", []string{"local", "news"}, "https://www.tvmidtvest.dk/herning/brand") {
 		t.Fatal("regional feed must receive Denmark context")
+	}
+}
+
+func TestHasDenmarkContext_DanishInstitutions(t *testing.T) {
+	for _, word := range []string{"folkeskole", "folkeskolen", "undervisningsministeriet", "højesteret", "ghettoområde"} {
+		matches := []config.KeywordMatch{{Word: word}}
+		if !hasDenmarkContext(nil, matches) {
+			t.Errorf("expected hasDenmarkContext=true for Danish institutional keyword %q", word)
+		}
 	}
 }
 
