@@ -462,6 +462,12 @@ func processReadyDelayedPosts(ctx context.Context, cfg *config.Config, cacheAdap
 	publishedCount := 0
 
 	for _, dp := range ready {
+		if !dp.CreatedAt.IsZero() && time.Since(dp.CreatedAt) > storage.DelayedPostMaxAge {
+			logger.Info("Delayed post expired (>12h old), skipping stale publication", "title", dp.Title, "created_at", dp.CreatedAt)
+			_ = cacheAdapter.MarkDelayedPostFailed(dp.ID, "expired (>12h old)")
+			continue
+		}
+
 		var n news.News
 		if err := json.Unmarshal([]byte(dp.NewsJSON), &n); err != nil {
 			logger.Error("Failed to unmarshal delayed post news JSON", "id", dp.ID, "error", err)

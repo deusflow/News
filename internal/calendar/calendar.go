@@ -228,7 +228,7 @@ func RunCalendar(ctx context.Context, cfg *config.Config, aiManager *ai.Manager,
 
 Правила безпеки та оформлення:
 - НЕ ВИГАДУЙ неіснуючих дат чи законів. Спирайся виключно на надані факти та реальний календар Данії.
-- Пиши живою, грамотною українською мовою.
+- Пиши живою, грамотною українською мовою (без русизмів та російських літер ы, э, ъ, ё).
 - Тільки валідні HTML-теги: <b>, <i>, <a>. Усі теги мають бути коректно закриті.
 - Загальний обсяг: орієнтовно 1200-2200 символів (ідеально для читання в Telegram).
 
@@ -245,6 +245,15 @@ func RunCalendar(ctx context.Context, cfg *config.Config, aiManager *ai.Manager,
 	}
 
 	calendarText := ai.StripCodeFence(rawText)
+	if strings.ContainsAny(calendarText, "ыэъёЫЭЪЁ") {
+		logger.Warn("Calendar contained Russian-only characters, retrying once for clean Ukrainian")
+		if retryRaw, retryErr := aiManager.GenerateRaw(ctx, systemPrompt+"\nКРИТИЧНО: Виправ усі русизми та літери ы, э, ъ, ё на чисту українську мову!", userPrompt); retryErr == nil {
+			retryClean := ai.StripCodeFence(retryRaw)
+			if hasTextContent(retryClean) && !strings.ContainsAny(retryClean, "ыэъёЫЭЪЁ") {
+				calendarText = retryClean
+			}
+		}
+	}
 	if !hasTextContent(calendarText) {
 		return fmt.Errorf("AI returned empty calendar content")
 	}

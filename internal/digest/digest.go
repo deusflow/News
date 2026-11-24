@@ -73,11 +73,12 @@ func RunDigest(ctx context.Context, cfg *config.Config, aiManager *ai.Manager, s
 3. Кожна новина у списку повинна бути відокремлена подвійним переносом рядка та оформлена наступним чином:
    👉 <b><a href="URL">Заголовок новини</a></b>
    💬 <i>Коротке, містке пояснення (1-2 речення). Чітко, без води, чому це важливо для українців.</i>
-4. Важливо: посилання на оригінал новини (URL) має бути вшито безпосередньо в заголовок через тег <a href="URL">...</a>. Не виводь сирі URL-адреси окремим текстом. Если ты объединяешь несколько новостей, используй ссылку на самую важную/свежую из них.
+4. Важливо: посилання на оригінал новини (URL) має бути вшито безпосередньо в заголовок через тег <a href="URL">...</a>. Не виводь сирі URL-адреси окремим текстом. Якщо ти об'єднуєш кілька новин, використовуй посилання на найважливішу або найсвіжішу з них.
 5. У кінці поста додай стильне побажання гарного тижня та заклик до дії, наприклад:
    ---
    🌅 <i>Бажаємо вам спокійної неділі та продуктивного нового тижня!</i>
 6. Допускаються ТІЛЬКИ дозволені HTML-теги: <b>, <i>, <a>. Усі теги мають бути правильно закриті. Не використовуй непідтримувані Телеграмом теги.
+7. Пиши виключно чистою літературною українською мовою (без русизмів та без російських літер ы, э, ъ, ё).
 
 Поверни ТІЛЬКИ готовий текст дайджесту в HTML-форматі (без JSON-обгортки та без markdown-блоків).`
 
@@ -90,6 +91,15 @@ func RunDigest(ctx context.Context, cfg *config.Config, aiManager *ai.Manager, s
 	}
 
 	digestText := ai.StripCodeFence(rawText)
+	if strings.ContainsAny(digestText, "ыэъёЫЭЪЁ") {
+		logger.Warn("Digest contained Russian-only characters, retrying once for clean Ukrainian")
+		if retryRaw, retryErr := aiManager.GenerateRaw(ctx, systemPrompt+"\nКРИТИЧНО: Виправ усі русизми та літери ы, э, ъ, ё на чисту українську мову!", userPrompt); retryErr == nil {
+			retryClean := ai.StripCodeFence(retryRaw)
+			if hasTextContent(retryClean) && !strings.ContainsAny(retryClean, "ыэъёЫЭЪЁ") {
+				digestText = retryClean
+			}
+		}
+	}
 	if !hasTextContent(digestText) {
 		return fmt.Errorf("AI returned empty digest content")
 	}

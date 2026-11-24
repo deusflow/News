@@ -32,6 +32,8 @@ jobs:
   # ============================================
   build:
     runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.check_fresh.outputs.should_deploy }}
 
     # Запускаємо якщо: бот успішний АБО це push/manual
     if: |
@@ -44,8 +46,37 @@ jobs:
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
 
     steps:
+      # 0. Якщо запуск після бота (workflow_run) — перевіряємо, чи справді вийшов свіжий пост за останні 30 хв,
+      # щоб не ганяти Hugo вхолосту після нічних "тихих годин" або anti-burst пропусків.
+      - name: Check if rebuild is needed
+        id: check_fresh
+        run: |
+          if [ "${{ github.event_name }}" != "workflow_run" ]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LATEST=$(curl -sf "${SUPABASE_URL}/rest/v1/news_archive?select=published_at&is_archived=eq.false&order=published_at.desc&limit=1" \
+            -H "apikey: ${SUPABASE_SERVICE_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_KEY}" | jq -r '.[0].published_at // empty' || true)
+          if [ -z "$LATEST" ]; then
+            echo "⚠️ Could not read latest post timestamp; proceeding with build."
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LATEST_EPOCH=$(date -d "$LATEST" +%s 2>/dev/null || echo 0)
+          NOW_EPOCH=$(date +%s)
+          AGE=$(( NOW_EPOCH - LATEST_EPOCH ))
+          if [ "$LATEST_EPOCH" -eq 0 ] || [ "$AGE" -le 1800 ]; then
+            echo "✅ Recent news published (${AGE}s ago) — rebuilding site."
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "⏭️ No new post in last 30m (latest ${AGE}s ago) — skipping empty rebuild."
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # 1. Checkout репозиторію (latest code, no cached markdown)
       - name: Checkout
+        if: steps.check_fresh.outputs.should_deploy == 'true'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -53,6 +84,7 @@ jobs:
 
       # 2. Clean any existing generated posts (ensure fresh build)
       - name: Clean generated posts
+        if: steps.check_fresh.outputs.should_deploy == 'true'
         run: |
           echo "🧹 Cleaning existing markdown files..."
           rm -f website/content/posts/*.md 2>/dev/null || true
@@ -60,6 +92,7 @@ jobs:
 
       # 3. Встановлення Hugo
       - name: Setup Hugo
+        if: steps.check_fresh.outputs.should_deploy == 'true'
         uses: peaceiris/actions-hugo@v3
         with:
           hugo-version: 'latest'
@@ -68,10 +101,12 @@ jobs:
       # 4. Налаштування GitHub Pages
       - name: Setup Pages
         id: pages
+        if: steps.check_fresh.outputs.should_deploy == 'true'
         uses: actions/configure-pages@v5
 
       # 5. Generate markdown files from Supabase (fresh data every build)
       - name: Generate pages from Supabase
+        if: steps.check_fresh.outputs.should_deploy == 'true'
         run: |
           echo "📥 Fetching latest news from Supabase and generating markdown..."
           chmod +x scripts/generate-pages.sh
@@ -83,6 +118,7 @@ jobs:
 
       # 6. Build сайту
       - name: Build with Hugo
+        if: steps.check_fresh.outputs.should_deploy == 'true'
         working-directory: website
         env:
           HUGO_ENVIRONMENT: production
@@ -96,6 +132,7 @@ jobs:
 
       # 7. Upload artifact для деплою
       - name: Upload artifact
+        if: steps.check_fresh.outputs.should_deploy == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           path: ./website/public
@@ -104,6 +141,7 @@ jobs:
   # JOB 2: Deploy to GitHub Pages
   # ============================================
   deploy:
+    if: needs.build.outputs.should_deploy == 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

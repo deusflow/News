@@ -58,18 +58,18 @@ fi
 
 # Generate markdown files for each news item
 echo "$RESPONSE" | jq -c '.[]' | while read -r item; do
-    SLUG=$(echo "$item" | jq -r '.slug')
-    TITLE=$(echo "$item" | jq -r '.title')
-    TITLE_UK=$(echo "$item" | jq -r '.title_ukrainian // empty')
+    SLUG=$(echo "$item" | jq -r '(.slug // "") | gsub("[\\r\\n\\t]+"; "-")')
+    TITLE=$(echo "$item" | jq -r '(.title // "") | gsub("[\\r\\n\\t]+"; " ") | gsub("^\\s+|\\s+$"; "")')
+    TITLE_UK=$(echo "$item" | jq -r '(.title_ukrainian // empty) | gsub("[\\r\\n\\t]+"; " ") | gsub("^\\s+|\\s+$"; "")')
     SUMMARY_UK=$(echo "$item" | jq -r '.summary_ukrainian // empty')
     SUMMARY_DA=$(echo "$item" | jq -r '.summary_danish // empty')
-    TLDR=$(echo "$item" | jq -r '.tldr // empty')
+    TLDR=$(echo "$item" | jq -r '(.tldr // empty) | gsub("[\\r\\n\\t]+"; " ") | gsub("^\\s+|\\s+$"; "")')
     FUN_FACT=$(echo "$item" | jq -r '.fun_fact // empty')
-    IMAGE_URL=$(echo "$item" | jq -r '.image_url // empty')
-    SOURCE_URL=$(echo "$item" | jq -r '.source_url // empty')
-    SOURCE_NAME=$(echo "$item" | jq -r '.source_name // empty')
-    CATEGORY=$(echo "$item" | jq -r '.category // "News"')
-    MOOD=$(echo "$item" | jq -r '.mood // "neutral"')
+    IMAGE_URL=$(echo "$item" | jq -r '(.image_url // empty) | gsub("[\\r\\n\\t]+"; "")')
+    SOURCE_URL=$(echo "$item" | jq -r '(.source_url // empty) | gsub("[\\r\\n\\t]+"; "")')
+    SOURCE_NAME=$(echo "$item" | jq -r '(.source_name // empty) | gsub("[\\r\\n\\t]+"; " ") | gsub("^\\s+|\\s+$"; "")')
+    CATEGORY=$(echo "$item" | jq -r '(.category // "News") | gsub("[\\r\\n\\t]+"; " ")')
+    MOOD=$(echo "$item" | jq -r '(.mood // "neutral") | gsub("[\\r\\n\\t]+"; " ")')
     PUBLISHED_AT=$(echo "$item" | jq -r '.published_at')
 
     # Parse tags array into Hugo-compatible format: ["tag1", "tag2"]
@@ -164,11 +164,18 @@ echo "$RESPONSE" | jq -c '.[]' | while read -r item; do
 
     echo -e "  📄 Generating: ${FILENAME}"
 
+    SAFE_TITLE=${TITLE//\\/\\\\}
+    SAFE_TITLE=${SAFE_TITLE//\"/\\\"}
+    SAFE_TLDR=${TLDR//\\/\\\\}
+    SAFE_TLDR=${SAFE_TLDR//\"/\\\"}
+    SAFE_SOURCE_NAME=${SOURCE_NAME//\\/\\\\}
+    SAFE_SOURCE_NAME=${SAFE_SOURCE_NAME//\"/\\\"}
+
     # Create markdown file with front matter
     # Build front matter dynamically to handle optional tags
     {
         echo "---"
-        echo "title: \"${TITLE//\"/\\\"}\""
+        echo "title: \"${SAFE_TITLE}\""
         echo "date: ${PUBLISHED_AT}"
         echo "draft: false"
         echo "categories: [\"${CATEGORY}\"]"
@@ -178,8 +185,8 @@ echo "$RESPONSE" | jq -c '.[]' | while read -r item; do
         fi
         echo "image: \"${IMAGE_URL}\""
         echo "source_url: \"${SOURCE_URL}\""
-        echo "source_name: \"${SOURCE_NAME}\""
-        echo "tldr: \"${TLDR//\"/\\\"}\""
+        echo "source_name: \"${SAFE_SOURCE_NAME}\""
+        echo "tldr: \"${SAFE_TLDR}\""
         echo "mood: \"${MOOD}\""
         echo "slug: \"${SLUG}\""
         echo "---"

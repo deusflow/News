@@ -377,6 +377,10 @@ func (fc *FileCache) GetReadyDelayedPosts() ([]DelayedPost, error) {
 	var ready []DelayedPost
 	for i := range fc.delayedPosts {
 		p := &fc.delayedPosts[i]
+		if (p.Status == "pending" || p.Status == "processing") && !p.CreatedAt.IsZero() && now.Sub(p.CreatedAt) > DelayedPostMaxAge {
+			p.Status = "expired"
+			continue
+		}
 		isStuckProcessing := p.Status == "processing" && (p.ClaimedAt == nil || now.Sub(*p.ClaimedAt) > 30*time.Minute)
 		if (p.Status == "pending" || isStuckProcessing) &&
 			(p.PublishAfter.Before(now) || p.PublishAfter.Equal(now)) {

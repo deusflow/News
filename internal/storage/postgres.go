@@ -970,7 +970,8 @@ func (pc *PostgresCache) Cleanup() error {
 		}
 	}
 
-	// Clean finished delayed_posts ('sent'/'failed'); 'pending' are kept until delivered
+	// Clean finished delayed_posts ('sent'/'failed'/'expired') and expire stale pending ones (>12h old)
+	_, _ = pc.db.Exec(`UPDATE delayed_posts SET status = 'expired' WHERE status = 'pending' AND created_at < (NOW() AT TIME ZONE 'UTC') - INTERVAL '12 hours'`)
 	queryDelayed := `DELETE FROM delayed_posts WHERE status <> 'pending' AND created_at < $1`
 	resultDelayed, err := pc.db.Exec(queryDelayed, cutoffTime)
 	if err != nil {
@@ -1141,6 +1142,11 @@ func (pc *PostgresCache) MarkFunFactUsed(funFact string) error {
 }
 
 // DelayedPost represents a high-impact news item queued for deferred publication.
+// DelayedPostMaxAge caps how long a queued secondary post remains eligible for publication
+// so a long GitHub Actions outage/quiet-hours gap never publishes yesterday's news as fresh.
+const DelayedPostMaxAge = 12 * time.Hour
+
+// DelayedPost represents an item in the delayed_posts queue.
 type DelayedPost struct {
 	ID           int        `json:"id"`
 	Hash         string     `json:"hash"`
@@ -1171,13 +1177,16 @@ func (pc *PostgresCache) EnqueueDelayedPost(hash, title, link, newsJSON string, 
 	return nil
 }
 
-// GetReadyDelayedPosts retrieves ready delayed posts whose publish_after <= NOW() and claims them atomically.
+// GetReadyDelayedPosts retrieves ready delayed posts whose publish_after <= NOW() (and created within 12h) and claims them atomically.
 func (pc *PostgresCache) GetReadyDelayedPosts(ctx context.Context) ([]DelayedPost, error) {
+	_, _ = pc.db.ExecContext(ctx, `UPDATE delayed_posts SET status = 'expired' WHERE status = 'pending' AND created_at < (NOW() AT TIME ZONE 'UTC') - INTERVAL '12 hours'`)
+
 	query := `
 		WITH ready AS (
 			SELECT id
 			FROM delayed_posts
 			WHERE publish_after <= (NOW() AT TIME ZONE 'UTC')
+			  AND created_at >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '12 hours'
 			  AND (status = 'pending' OR (status = 'processing' AND COALESCE(claimed_at, '-infinity'::timestamp) < (NOW() AT TIME ZONE 'UTC') - INTERVAL '30 minutes'))
 			ORDER BY publish_after ASC
 			LIMIT 5

@@ -82,6 +82,25 @@ func TestFileCache_DelayedPosts(t *testing.T) {
 	if reclaimed[0].Hash != "hash_crashed" {
 		t.Errorf("expected hash_crashed, got %s", reclaimed[0].Hash)
 	}
+
+	// 6. Stale delayed post older than 12h must expire instead of publishing yesterday's news
+	err = cache.EnqueueDelayedPost("hash_stale_13h", "Yesterday Story", "https://example.com/stale", `{"title":"stale"}`, -1*time.Minute)
+	if err != nil {
+		t.Fatalf("Enqueue stale test failed: %v", err)
+	}
+	cache.mu.Lock()
+	cache.delayedPosts[len(cache.delayedPosts)-1].CreatedAt = time.Now().Add(-13 * time.Hour)
+	cache.mu.Unlock()
+
+	staleCheck, err := cache.GetReadyDelayedPosts()
+	if err != nil {
+		t.Fatalf("GetReadyDelayedPosts on stale item failed: %v", err)
+	}
+	for _, p := range staleCheck {
+		if p.Hash == "hash_stale_13h" {
+			t.Fatalf("expected >12h delayed post to expire, but it was returned as ready")
+		}
+	}
 }
 
 func TestFileCache_ReservationAndIsAlreadySent(t *testing.T) {
