@@ -393,3 +393,36 @@ func TestShouldSkipDelayedScheduleRun(t *testing.T) {
 		})
 	}
 }
+
+func TestIsOverflowGemEligible(t *testing.T) {
+	prior := []validCandidate{
+		{news: news.News{Title: "First", StoryClusterKey: "denmark-tax-reform-2026"}},
+		{news: news.News{Title: "Second", StoryClusterKey: "nyborg-ai-socialsager-ban"}},
+	}
+
+	goodGem := news.News{
+		Title:             "Third major story",
+		Category:          string(news.CategoryWork),
+		AudienceScore:     9,
+		ImpactScore:       82,
+		CoreImpactScore:   30,
+		HasDenmarkContext: true,
+		StoryClusterKey:   "3f-overenskomst-wages-2026",
+	}
+	if !isOverflowGemEligible(goodGem, prior) {
+		t.Fatal("expected high-audience distinct story to be eligible for admin DM overflow")
+	}
+
+	lowScore := goodGem
+	lowScore.AudienceScore = 7
+	lowScore.ImpactScore = 70
+	if isOverflowGemEligible(lowScore, prior) {
+		t.Fatal("expected average story (audience 7, impact 70) not to spam admin DM")
+	}
+
+	duplicateCluster := goodGem
+	duplicateCluster.StoryClusterKey = "nyborg-ai-socialsager-ban"
+	if isOverflowGemEligible(duplicateCluster, prior) {
+		t.Fatal("expected same-cluster story as #2 not to be sent to admin DM")
+	}
+}

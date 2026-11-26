@@ -18,6 +18,7 @@ import (
 	"github.com/deusflow/News/internal/news"
 	"github.com/deusflow/News/internal/publisher"
 	"github.com/deusflow/News/internal/storage"
+	"github.com/deusflow/News/internal/telegram"
 )
 
 // getPublishLimit returns the maximum number of news items to publish per run.
@@ -125,8 +126,8 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 	}
 
 	for i, n := range candidates {
-		if len(valid) > publishLimit {
-			break // We have enough: publishLimit to send + 1 for diff log
+		if len(valid) >= publishLimit+2 {
+			break // Collect publishLimit (#1) + delayed slot (#2) + admin DM overflow gem (#3)
 		}
 
 		// Apply category anti-fatigue penalty if repeating politics/war/crime
@@ -442,7 +443,69 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 					"candidate_key", secondCandidate.news.StoryClusterKey)
 			}
 		}
+
+		// Overflow Gem (#3): if a 3rd high-impact story also arrived in the same window
+		// and couldn't fit into #1 (published) or #2 (delayed queue), send a ready-to-forward
+		// formatted post directly to the admin's Telegram DM so the admin decides whether to post it.
+		if len(valid) >= 3 {
+			sendOverflowGemToAdmin(cfg, cacheAdapter, valid[2], valid[:2])
+		}
 	}
+}
+
+func isOverflowGemEligible(candidate news.News, prior []validCandidate) bool {
+	if candidate.ImpactScore < 85 && candidate.AudienceScore < 9 {
+		return false
+	}
+	if !news.PassesAudienceRelevanceGate(candidate) {
+		return false
+	}
+	for _, p := range prior {
+		if candidate.StoryClusterKey != "" && p.news.StoryClusterKey != "" {
+			if embedding.ClusterKeySimilarity(candidate.StoryClusterKey, p.news.StoryClusterKey) >= 0.5 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func sendOverflowGemToAdmin(cfg *config.Config, cacheAdapter CacheAdapter, candidate validCandidate, prior []validCandidate) {
+	adminID := strings.TrimSpace(cfg.Telegram.AdminChatID)
+	if adminID == "" || adminID == strings.TrimSpace(cfg.Telegram.ChatID) || cfg.Telegram.Token == "" {
+		return
+	}
+	if !isOverflowGemEligible(candidate.news, prior) {
+		return
+	}
+
+	adminCfg := *cfg
+	adminCfg.Telegram.ChatID = adminID
+
+	// Send a brief 1-line note first so the post message below stays 100% clean for 2-tap forwarding ("Hide sender name")
+	note := fmt.Sprintf("💎 Бонус-хіт №3 (оцінка %d/12, impact %d) — не вмістився у випуск та відложку.\nПерешліть повідомлення нижче у канал («Приховати ім'я відправника»), якщо хочете опублікувати:",
+		candidate.news.AudienceScore, candidate.news.ImpactScore)
+	_ = telegram.SendAdminAlert(cfg.Telegram.Token, adminID, note)
+
+	var buttons [][]telegram.InlineButton
+	if cfg.Feature.EnableInlineButtons && candidate.news.Link != "" {
+		buttons = [][]telegram.InlineButton{{
+			{Text: "🔗 Читати оригінал / Læs mere", URL: candidate.news.Link},
+		}}
+	}
+
+	_, outText, err := publisher.SendFormattedNews(&adminCfg, candidate.news, buttons)
+	if err != nil {
+		logger.Warn("Failed to send overflow gem to admin DM", "title", candidate.news.Title, "error", err)
+		return
+	}
+
+	// Mark as handled in sent_news so the bot will never auto-post/duplicate a story handed over to admin decision
+	_ = cacheAdapter.MarkAsSentWithContent(candidate.hash, candidate.news.Title, candidate.news.Link, outText, candidate.news.Category, "ADMIN_DM")
+	logger.Info("💎 Sent 3rd-place overflow gem to admin DM for manual decision",
+		"title", candidate.news.Title,
+		"audience_score", candidate.news.AudienceScore,
+		"impact_score", candidate.news.ImpactScore)
 }
 
 // processReadyDelayedPosts checks the delayed posts queue and sends any ready posts to Telegram.
