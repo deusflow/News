@@ -56,8 +56,9 @@ func NewClient(apiKeys []string, modelName string) (*Client, error) {
 	}
 
 	var fallbacks []string
-	// Try fast flash-lite first when primary 3.8-flash is overloaded; keep 3.6-flash as final backup.
-	for _, fb := range []string{"gemini-3.5-flash-lite", "gemini-3.6-flash"} {
+	// Use stable GA gemini-2.5-flash + fast gemini-3.5-flash-lite as fallbacks
+	// (gemini-3.6-flash consistently timed out with 504 DEADLINE_EXCEEDED in production).
+	for _, fb := range []string{"gemini-2.5-flash", "gemini-3.5-flash-lite"} {
 		if !strings.EqualFold(fb, modelName) {
 			fallbacks = append(fallbacks, fb)
 		}
@@ -184,6 +185,12 @@ func (c *Client) Generate(ctx context.Context, title, content, systemPrompt, use
 			// before putting the entire Gemini provider on a 5m cooldown.
 			if isTransient503OrOverload(err) {
 				c.keyIdx = (c.keyIdx + 1) % len(c.clients)
+				// Brief 2s pause lets 1-2s Google demand spikes clear before hitting the fallback model
+				select {
+				case <-time.After(2 * time.Second):
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
 				if isLastModel && i == 0 && attempts > 1 {
 					logger.Warn("Gemini last fallback model hit transient 503/504; trying next key once before cooldown.",
 						"model", activeModel,
@@ -211,7 +218,7 @@ func (c *Client) Generate(ctx context.Context, title, content, systemPrompt, use
 		}
 	}
 
-	return nil, ai.NewRateLimitedError(c.Name(), fmt.Errorf("all gemini keys and fallback models exhausted due to rate limits/errors"), 5*time.Minute)
+	return nil, ai.NewRateLimitedError(c.Name(), fmt.Errorf("all gemini keys and fallback models exhausted due to rate limits/errors"), 45*time.Second)
 }
 
 // GenerateRaw returns raw text output for lightweight triage without enforcing JSON schema.

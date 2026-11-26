@@ -2,12 +2,10 @@ name: Danish News Bot - Scheduled
 
 on:
   schedule:
-    # 5 daily runs (Denmark CET = UTC+1) with off-peak minute offsets to avoid GitHub runner queue delays:
-    - cron: '15 7 * * *'   # 08:15 Denmark
-    - cron: '20 9 * * *'   # 10:20 Denmark
-    - cron: '15 12 * * *'  # 13:15 Denmark
-    - cron: '25 16 * * *'  # 17:25 Denmark
-    - cron: '15 20 * * *'  # 21:15 Denmark
+    # 8 evenly-spaced 3h slots around the clock (shift-invariant to GitHub Actions 0-10h queue delays):
+    # whichever way GitHub shifts the queue, ~5 runs always land inside 07:30-22:30 Copenhagen daytime,
+    # while the remaining ~3 night runs exit in 1 second via Quiet Hours without using AI or rebuilding Pages.
+    - cron: '15 1,4,7,10,13,16,19,22 * * *'
   workflow_dispatch: { }
   repository_dispatch:
     types: [scheduled_news]

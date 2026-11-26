@@ -376,9 +376,39 @@ keywords:
   - word: "viborg kommune"
     category: "local"
     weight: 25
+  - word: "kommune"
+    category: "local"
+    weight: 12
   - word: "kommunen"
     category: "local"
+    weight: 12
+  - word: "kommuner"
+    category: "local"
+    weight: 12
+  - word: "kommunal"
+    category: "local"
     weight: 10
+  - word: "sagsbehandling"
+    category: "society"
+    weight: 18
+  - word: "sagsbehandler"
+    category: "society"
+    weight: 16
+  - word: "socialsager"
+    category: "society"
+    weight: 20
+  - word: "retssikkerhed"
+    category: "society"
+    weight: 18
+  - word: "forbyder"
+    category: "politics"
+    weight: 16
+  - word: "forbud"
+    category: "politics"
+    weight: 16
+  - word: "forvaltningsloven"
+    category: "politics"
+    weight: 18
   - word: "kontaktperson"
     category: "visas"
     weight: 10

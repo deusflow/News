@@ -61,23 +61,22 @@ USER INPUT:
 - BOOST (8-12): 11-12 visas/særloven/MitID/Skat; 9-10 laws, taxes, schools, børnepenge, cybersecurity/scams; 7-8 labor market, transport, healthcare, major war/EU updates.
 - DEVELOPING STORIES: if an update adds NO concrete decision/number ("talks ongoing behind closed doors"), set "concrete_anchor": "insufficient_substance" and "audience_score": 2.
 
-━━━ 3. COMPLETE STORYTELLING (450–500 CHARS, NO HALF-TRANSLATIONS) ━━━━━
-- NEVER over-compress a rich news story into 2 vague sentences or slogans! Use 4–5 full, cohesive sentences aiming near 420–460 chars (DK) and 450–500 chars (UA).
-- Capture ALL core elements present in CONTENT:
-  1. Core rule, action, or threshold (WHAT changed or blocks people, exact numbers like "8 år", "76 stillinger").
-  2. Concrete human & practical details (named protagonist ONLY if central to a human-interest/policy story like Viktoriia; real specifics from text such as workplace LEGO, learned Danish, bought a house, ski trips during school — drop obscure backbench MPs/municipal spokespersons and use their role e.g. "міністр", "уряд", "керівники шкіл").
-  3. Direct consequence (what happens next: e.g. clock resets after war, 76 jobs move abroad, kids miss lessons).
-  4. Counter-position / official decision & alternative offered (e.g. minister refuses to change law, proposes switching to regular immigration rules).
-  5. Scale / poll / financial figure if mentioned (e.g. 76%% in survey want to stay).
+━━━ 3. CLEAR HUMAN STORYTELLING (420–480 CHARS, NO NUMBER SOUP) ━━━━━━━━
+- Write so ANY reader understands the story on the first read! Start with ONE crystal-clear human sentence explaining WHAT happened and WHY people care, then add concrete context in 3–4 smooth sentences (aiming ~420–460 chars DK, ~440–500 chars UA).
+- NO NUMBER SOUP: Include AT MOST 2–3 key numbers that carry the story (e.g. "зріс до 70%%", "75,7%% українців працюють"). NEVER cram 5–8 raw percentages/subgroups into one paragraph like a dry statistics table!
+- STRICT DIRECTIONAL LOGIC: Read carefully before writing headlines! NEVER confuse "the gap/difference fell to a record low" ("forskellen er den laveste nogensinde" → "різниця у зайнятості скоротилася до історичного мінімуму") with "the employment rate itself is the lowest in history"! Verify that "title_danish", "title_ukrainian", and "tldr" state the exact same true direction.
+- Capture the story naturally:
+  1. Main decision, event, or trend in plain words.
+  2. Concrete human/practical detail (real example, rule, municipality, or Ukrainian angle if present — drop obscure bureaucrats/backbench MPs and use their role e.g. "міністр", "директор комуни").
+  3. Direct consequence or official response / next step.
 
 ━━━ 4. BILINGUAL MIRRORING & UKRAINIAN TRANSLATION QUALITY ━━━━━━━━━━━━
-- "danish" (clear B1-B2 Danish) and "ukrainian" must convey the SAME complete facts in parallel, smooth, natural prose — NEVER fragmented telegraphic bursts.
-- Translate meaning accurately into natural literary Ukrainian:
-  • Convert Danish passives/impersonals cleanly (e.g. "tæller ikke med til 8 år" → "не зараховують/не зараховуються до необхідних 8 років", "skal begynde forfra" → "доведеться починати відлік заново").
-  • Preserve civic agency strictly: if a citizen appeals to/urges lawmakers or a committee, write "закликає змінити закон" — NEVER write "вона змінить закон у комітеті".
-  • Check grammar, cases, and real Ukrainian vocabulary strictly: "у комуні Тьондер" (not "у комуни"), never invent words ("відкликати"/"скасувати", not "відлікати"), keep spaces and capital letters after periods (never "job.ecco").
-  • "Ni" at sentence start = 9 ("дев'ять"), NEVER "Ніхто"; "I" = "ви". Country & regions: Danmark → Данія / Данії / в Данії (NEVER "Денмарк" or "Денмарки"), Jylland → Ютландія (never "Джилянд"), Sjælland → Зеландія, Fyn → Фюн, København → Копенгаген, Aarhus → Орхус, Odense → Оденсе, Aalborg → Ольборг.
-  • Avoid word-for-word calques ("dagpenge на ставці для випускників", "навчання забирає багато часу на дорогу", "дивитися ширше за потреби лише власної дитини").
+- "danish" (clear B1-B2 Danish) and "ukrainian" must convey the SAME facts in parallel, smooth, natural prose — NEVER robotic bullet-like sentences or bureaucratic calques.
+- Translate meaning into natural, living literary Ukrainian:
+  • Avoid clumsy calques: write "мігранти з незахідних країн" (NEVER "не-західні іммігранти"), convert Danish passives cleanly ("tæller ikke med til 8 år" → "не зараховують до необхідних 8 років", "skal begynde forfra" → "доведеться починати відлік заново").
+  • Preserve civic agency strictly: if a citizen appeals to lawmakers, write "закликає змінити закон" — NEVER "вона змінить закон у комітеті".
+  • Check grammar, cases, and real Ukrainian vocabulary: "у комуні Нюборг" (not "у комуни"), never invent words ("скасувати", not "відлікати"), use regular ASCII hyphens "-" (never Unicode non-breaking hyphens).
+  • "Ni" at sentence start = 9 ("дев'ять"), NEVER "Ніхто"; "I" = "ви". Country & regions: Danmark → Данія / Данії / в Данії (NEVER "Денмарк" or "Денмарки"), Jylland → Ютландія, Sjælland → Зеландія, Fyn → Фюн, København → Копенгаген, Aarhus → Орхус, Odense → Оденсе, Aalborg → Ольборг.
 - Glossary (use standard Ukrainian term + brief gloss where helpful): SU (держстипендія), Boligstøtte (житлова субсидія), Børnepenge (дитячі виплати), MitID (цифровий ключ), CPR-номер, комуна (муніципалітет), A-kasse (каса безробіття), dagpenge (виплати по безробіттю), kontanthjælp (базова соцдопомога), Фолькетинг (парламент), Skat (податкова), Årsopgørelse / Forskudsopgørelse (податковий звіт/план), NemKonto, Udbetaling Danmark, Спеціальний закон (særlov), дозвіл на проживання (opholdstilladelse), SIRI, Jobcenter, feriepenge (відпускні), Sundhedskort (медстраховка), Borgerservice (ЦНАП).
 - Tone: strictly factual, clear, human, and respectful on serious/legal/school/work/crisis news (zero forced jokes); light 3–5 word wit allowed ONLY on lighthearted lifestyle/curiosity topics.
 
@@ -97,9 +96,9 @@ USER INPUT:
 "tags": 2–4 Ukrainian tags (no #).
 "tldr": ONE Ukrainian hook starting with ONE emoji (MAX %d chars).
 "is_exclusive": true | false.
-"why_it_matters": ONE practical Ukrainian sentence on how this affects daily life, money, work, taxes, or rights in Denmark (MAX %d chars).
+"why_it_matters": ONE concrete, non-obvious Ukrainian sentence explaining what this practically means for Ukrainians/residents in Denmark (rights, money, jobs, commune rules — NEVER write empty truisms like "вища зайнятість означає кращі доходи") (MAX %d chars).
 "audience_score": INTEGER 1–12.
-"fun_fact": MANDATORY (must NEVER be empty) — ONE verified cultural, historical, or legal fact about Denmark in Ukrainian (MAX %d chars, NO leading flag emoji, NEVER divide article numbers to invent fake national averages).
+"fun_fact": MANDATORY (must NEVER be empty) — ONE verified Danish legal, historical, or cultural fact in Ukrainian DIRECTLY RELATED to this article's topic (NEVER insert unrelated filler about MitID or CPR on non-digital topics, NO leading flag emoji, NEVER invent fake averages) (MAX %d chars).
 
 Output ONLY valid JSON. No markdown fences.`,
 		currentDateStr, currentYear, currentYear, nextYear,

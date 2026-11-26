@@ -84,7 +84,7 @@ func (p *NewsFilterProcessor) Process(ctx context.Context, items []*rss.FeedItem
 	}
 	return news.FilterAndTranslateWithOptions(ctx, items, news.Options{
 		MaxAge:            p.cfg.RSS.NewsMaxAge,
-		PerSource:         5, // Allow up to 5 best articles per RSS source
+		PerSource:         2, // Cap at 2 per RSS feed so verbose feeds (e.g. Kristeligt Dagblad) cannot monopolize the pool
 		ScrapeMaxArticles: p.cfg.Scraper.MaxArticles,
 		ScrapeConcurrency: p.cfg.Scraper.Concurrency,
 		Keywords:          p.keywords,

@@ -701,6 +701,10 @@ func escapeTelegramHTMLText(s string) string {
 // - Escapes raw HTML characters (<, >, &) so Telegram's HTML parser never crashes
 func sanitizeAIField(s string) string {
 	s = strings.TrimSpace(s)
+	// Normalize non-breaking hyphens/spaces often emitted by reasoning models
+	s = strings.ReplaceAll(s, "\u2011", "-")
+	s = strings.ReplaceAll(s, "\u00a0", " ")
+	s = strings.ReplaceAll(s, "\u202f", " ")
 	// Remove markdown bolding and italics
 	s = strings.ReplaceAll(s, "**", "")
 	s = strings.ReplaceAll(s, "*", "")

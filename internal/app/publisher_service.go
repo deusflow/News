@@ -415,7 +415,7 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 	// that wasn't published in this run, enqueue it to delayed_posts with a 30m delay.
 	if toPublish == 1 && len(valid) >= 2 {
 		secondCandidate := valid[1]
-		if secondCandidate.news.ImpactScore >= 85 && news.PassesAudienceRelevanceGate(secondCandidate.news) {
+		if (secondCandidate.news.ImpactScore >= 85 || secondCandidate.news.AudienceScore >= 9) && news.PassesAudienceRelevanceGate(secondCandidate.news) {
 			isSameStory := false
 			if valid[0].news.StoryClusterKey != "" && secondCandidate.news.StoryClusterKey != "" {
 				sim := embedding.ClusterKeySimilarity(valid[0].news.StoryClusterKey, secondCandidate.news.StoryClusterKey)

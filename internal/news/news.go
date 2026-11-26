@@ -224,10 +224,11 @@ func FilterAndTranslateWithOptions(ctx context.Context, items []*rss.FeedItem, o
 		kwCategoryWeights := map[string]int{}
 		var kwMatches []config.KeywordMatch
 		if opts.Keywords != nil {
-			// Pre-score по title + RSS description (контент ещё не скрейпнут)
+			// Pre-score по title + короткому RSS-тизеру (до 280 рун), чтобы издания с простынями
+			// в RSS-description (Kristeligt Dagblad) не забивали DR/TV2 с коротким тизером.
 			text := item.Title
 			if item.Description != "" {
-				text += " " + item.Description
+				text += " " + truncateContentRunes(item.Description, 280)
 			}
 			kwScore, kwCat, kwCategoryWeights, kwMatches = opts.Keywords.CalculateScoreDetailedWithMatches(text)
 		}
@@ -532,9 +533,17 @@ func FilterAndTranslateWithOptions(ctx context.Context, items []*rss.FeedItem, o
 	aiAttempts := 0
 	aiErrors := 0
 
+	maxAIAttempts := maxAICandidates + 2
+	if opts.Config != nil && opts.Config.AI.MaxGeminiRequests > 1 {
+		if capByQuota := opts.Config.AI.MaxGeminiRequests - 1; capByQuota > 0 && maxAIAttempts > capByQuota {
+			maxAIAttempts = capByQuota
+		}
+	}
+
 	for idx, s := range scraped {
-		if aiAttempts >= maxAICandidates {
+		if len(result) >= maxAICandidates || aiAttempts >= maxAIAttempts {
 			logger.Info("reached max AI candidates budget after skipping stubs/paywalls",
+				"ready_items", len(result),
 				"processed_ai_items", aiAttempts,
 				"remaining_scraped_skipped", len(scraped)-idx)
 			break
