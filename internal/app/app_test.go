@@ -130,7 +130,7 @@ func TestMonitorEmptyRuns_IncrementsAndResets(t *testing.T) {
 
 func TestFileCacheAdapter_AITranslationAndState(t *testing.T) {
 	fc := storage.NewFileCache(t.TempDir()+"/test_cache.json", 48)
-	adapter := &FileCacheAdapter{cache: fc}
+	adapter := &FileCacheAdapter{FileCache: fc}
 
 	// Test State
 	_ = adapter.SetState("test_key", "42")
@@ -203,7 +203,7 @@ func TestIsCopenhagenQuietHours(t *testing.T) {
 
 func TestFileCacheAdapter_GetRecentStoriesAndSaveMsgID(t *testing.T) {
 	fc := storage.NewFileCache(t.TempDir()+"/test_stories_cache.json", 48)
-	adapter := &FileCacheAdapter{cache: fc}
+	adapter := &FileCacheAdapter{FileCache: fc}
 
 	// Mark an item as sent with semantic data
 	fc.MarkAsSentWithSemanticData("hash1", "Title 1", "https://example.com/1", "politics", "DR", "Заголовок 1", "cluster-key-1", nil)
@@ -231,7 +231,7 @@ func TestFileCacheAdapter_GetRecentStoriesAndSaveMsgID(t *testing.T) {
 
 func TestCategoryAntiFatigue_ScoreAdjustment(t *testing.T) {
 	fc := storage.NewFileCache(t.TempDir()+"/fatigue_cache.json", 48)
-	adapter := &FileCacheAdapter{cache: fc}
+	adapter := &FileCacheAdapter{FileCache: fc}
 
 	// 1. Prior story was politics
 	fc.MarkAsSentWithSemanticData("hash_prev", "Previous Politics Story", "https://example.com/p", "politics", "DR", "Політика", "danish-politics", nil)

@@ -1,8 +1,6 @@
 package storage
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,8 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/deusflow/News/internal/ai/embedding"
 )
 
 // SentNewsItem represents a news item that was already sent
@@ -109,19 +105,9 @@ func (fc *FileCache) Save() error {
 	return nil
 }
 
-// GenerateNewsHash creates a stable hash for news item
+// GenerateNewsHash creates a stable hash for news item (identical to PostgresCache).
 func (fc *FileCache) GenerateNewsHash(title, link string) string {
-	// Normalize title: lowercase, trim spaces, remove extra whitespace
-	normalizedTitle := strings.ToLower(strings.TrimSpace(title))
-	normalizedTitle = strings.Join(strings.Fields(normalizedTitle), " ")
-
-	// Extract domain from link for uniqueness
-	domain := extractDomain(link)
-
-	// Create hash from normalized title + domain
-	h := sha256.New()
-	h.Write([]byte(normalizedTitle + "|" + domain))
-	return hex.EncodeToString(h.Sum(nil))[:16] // Use first 16 characters
+	return computeNewsHash(title, link)
 }
 
 // IsAlreadySent checks if news was already sent (or currently actively reserved)
@@ -238,79 +224,13 @@ func (fc *FileCache) GetRecentStories(lookback time.Duration) ([]SentStoryRecord
 	return records, nil
 }
 
-// CheckSemanticDuplicate checks duplicate in file cache memory using OR logic
+// CheckSemanticDuplicate checks duplicate in file cache memory using OR logic.
 func (fc *FileCache) CheckSemanticDuplicate(clusterKey string, candidateEmbedding []float32, titleUA string, lookback time.Duration, keyThreshold, cosineThreshold float64, shadowMode bool) (SemanticCheckResult, error) {
-	fc.mu.RLock()
-	defer fc.mu.RUnlock()
-
-	if lookback <= 0 {
-		lookback = 7 * 24 * time.Hour
+	recentStories, err := fc.GetRecentStories(lookback)
+	if err != nil {
+		return SemanticCheckResult{ShadowMode: shadowMode, Trigger: "none"}, err
 	}
-	cutoffTime := time.Now().Add(-lookback)
-
-	result := SemanticCheckResult{
-		ShadowMode: shadowMode,
-		Trigger:    "none",
-	}
-
-	for _, item := range fc.items {
-		if item.SentAt.Before(cutoffTime) {
-			continue
-		}
-
-		// Tier 1: Cluster Key check
-		if clusterKey != "" && item.StoryClusterKey != "" {
-			simKey := embedding.ClusterKeySimilarity(clusterKey, item.StoryClusterKey)
-			if simKey > result.ClusterSimilarity {
-				result.ClusterSimilarity = simKey
-				if simKey >= keyThreshold && result.MatchedTitle == "" {
-					result.MatchedTitle = item.TitleUkrainian
-					if result.MatchedTitle == "" {
-						result.MatchedTitle = item.Title
-					}
-				}
-			}
-		}
-
-		// Tier 2: Embedding check
-		if len(candidateEmbedding) > 0 && len(item.Embedding) > 0 {
-			simCos := embedding.CosineSimilarity(candidateEmbedding, item.Embedding)
-			if simCos > result.CosineSimilarity {
-				result.CosineSimilarity = simCos
-				if simCos >= cosineThreshold {
-					matched := item.TitleUkrainian
-					if matched == "" {
-						matched = item.Title
-					}
-					result.MatchedTitle = matched
-				}
-			}
-		}
-	}
-
-	tier1Fired := result.ClusterSimilarity >= keyThreshold && keyThreshold > 0
-	tier2Fired := result.CosineSimilarity >= cosineThreshold && cosineThreshold > 0
-
-	result.WouldReject = tier1Fired || tier2Fired
-
-	switch {
-	case tier1Fired && tier2Fired:
-		result.Trigger = "tier1_and_tier2"
-	case tier1Fired:
-		result.Trigger = "tier1_cluster_key"
-	case tier2Fired:
-		result.Trigger = "tier2_embedding"
-	default:
-		result.Trigger = "none"
-	}
-
-	if shadowMode {
-		result.IsDuplicate = tier1Fired
-	} else {
-		result.IsDuplicate = result.WouldReject
-	}
-
-	return result, nil
+	return evaluateSemanticDuplicates(recentStories, clusterKey, candidateEmbedding, keyThreshold, cosineThreshold, shadowMode), nil
 }
 
 // Cleanup removes expired items from memory

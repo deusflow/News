@@ -144,12 +144,12 @@ func (a *App) Close() {
 			if a.cfg != nil && a.cfg.Feature.DryRun {
 				return
 			}
-			if err := adapter.cache.Save(); err != nil {
+			if err := adapter.Save(); err != nil {
 				logger.Error("Failed to save file cache", "error", err)
 			}
 		case *PostgresCacheAdapter:
 			// Явно закрываем connection pool — критично для Neon free tier
-			if err := adapter.cache.Close(); err != nil {
+			if err := adapter.Close(); err != nil {
 				logger.Error("Failed to close postgres connection", "error", err)
 			}
 		}
@@ -158,8 +158,8 @@ func (a *App) Close() {
 
 // GetPostgresDB returns the pooled *sql.DB if PostgreSQL cache is active, or nil otherwise.
 func (a *App) GetPostgresDB() *sql.DB {
-	if adapter, ok := a.cacheAdapter.(*PostgresCacheAdapter); ok && adapter.cache != nil {
-		return adapter.cache.DB()
+	if adapter, ok := a.cacheAdapter.(*PostgresCacheAdapter); ok && adapter.PostgresCache != nil {
+		return adapter.DB()
 	}
 	return nil
 }
@@ -216,7 +216,7 @@ func NewForMode(cfg *config.Config, m *metrics.Metrics, mode string) (*App, erro
 			}
 		}
 
-		cacheAdapter = &PostgresCacheAdapter{cache: pgCache}
+		cacheAdapter = &PostgresCacheAdapter{PostgresCache: pgCache}
 		logger.Info("Using PostgreSQL cache")
 	} else {
 		// Мы используем FileCache из storage, но нам нужен адаптер для работы в app
@@ -224,7 +224,7 @@ func NewForMode(cfg *config.Config, m *metrics.Metrics, mode string) (*App, erro
 		if err := fileCache.Load(); err != nil {
 			return nil, fmt.Errorf("failed to load cache: %w", err)
 		}
-		cacheAdapter = &FileCacheAdapter{cache: fileCache}
+		cacheAdapter = &FileCacheAdapter{FileCache: fileCache}
 		logger.Info("Using File cache")
 	}
 
