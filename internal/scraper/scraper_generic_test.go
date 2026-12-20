@@ -55,9 +55,16 @@ func TestExtractGenericContent_StopsOnLimits(t *testing.T) {
 }
 
 func TestIsNavigationOrOtherArticle_AllowsRegularUpdatedSentence(t *testing.T) {
-	text := "Artiklen blev opdateret med nye tal fra kommunen i eftermiddag."
-	if isNavigationOrOtherArticle(text) {
-		t.Fatalf("expected regular sentence with 'opdateret' to pass content filter")
+	validSentences := []string{
+		"Artiklen blev opdateret med nye tal fra kommunen i eftermiddag.",
+		"Ifølge politiet er sagen nu under efterforskning i Nordjylland.",
+		"Regeringen annoncerede i dag et nyt tiltag for børnefamilier i Danmark.",
+		"Det nyoprettede udvalg præsenterer sin rapport næste måned.",
+	}
+	for _, text := range validSentences {
+		if isNavigationOrOtherArticle(text) {
+			t.Fatalf("expected valid Danish prose not to be filtered: %q", text)
+		}
 	}
 }
 
@@ -134,5 +141,62 @@ func TestDetectDOMPaywallGate_DetectsInformationPaywallAndSkipsAudioBoilerplate(
 	}
 	if strings.Contains(got, "Anbefalet anden artikel") {
 		t.Fatalf("expected sidebar article not to leak into content, got: %q", got)
+	}
+}
+
+func TestExtractGenericContent_ReadabilityHandlesUnknownCSSLayoutAndStripsLinkLists(t *testing.T) {
+	// Neither <article>, <main>, nor known .article-body classes exist; Readability scores
+	// paragraph density while discarding dense navigation/related-link blocks.
+	html := `<!doctype html>
+<html><body>
+<div class="top-nav-custom">
+  <a href="/indland">Indland</a>
+  <a href="/udland">Udland</a>
+  <a href="/penge">Penge</a>
+  <p>Læs de nyeste overskrifter fra <a href="/a">A</a> <a href="/b">B</a> <a href="/c">C</a> <a href="/d">D</a>.</p>
+</div>
+<div class="story-shell-v99">
+  <h1>Nyborg Kommune forbyder brug af AI i borgersager efter ny fejl</h1>
+  <p>Nyborg Kommune har besluttet at lukke helt ned for brugen af kunstig intelligens i Social- og Familie-afdelingen efter endnu en konkret sag.</p>
+  <p>Ifølge kommunaldirektør Tim Jeppesen er der blevet brugt AI-værktøjer i direkte strid med kommunens egne retningslinjer for borgerrelateret sagsbehandling.</p>
+  <p>Byrådsmedlem Martin Stenmann varsler nu, at det kan blive nødvendigt med en tilbundsgående undersøgelse af omfanget i forvaltningen.</p>
+</div>
+<div class="more-stories-grid">
+  <p><a href="/1">Se også alle de seneste nyheder</a> | <a href="/2">Populære artikler</a> | <a href="/3">Mest læste i dag</a></p>
+</div>
+</body></html>`
+
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatalf("doc parse: %v", err)
+	}
+
+	got := extractGenericContent(doc)
+	if !strings.Contains(got, "Tim Jeppesen") || !strings.Contains(got, "Martin Stenmann") {
+		t.Fatalf("expected Readability to extract story body from custom layout, got: %q", got)
+	}
+	if strings.Contains(got, "Populære artikler") || strings.Contains(got, "nyeste overskrifter") {
+		t.Fatalf("expected link-heavy nav/promo blocks to be excluded, got: %q", got)
+	}
+}
+
+func TestExtractContentBySource_DRFallsBackToReadabilityWhenSelectorsChange(t *testing.T) {
+	html := `<!doctype html>
+<html><body>
+<div class="dr-brand-new-layout">
+  <h1>Skoler får flere midler til erhvervsuddannelser i næste finansår</h1>
+  <p>Et bredt flertal i Folketinget afsætter yderligere millioner til landets erhvervsskoler og nye lærepladser fra næste år.</p>
+  <p>Undervisningsministeren fremhæver, at flere unge skal have mulighed for at vælge en praktisk uddannelse med høj beskæftigelse.</p>
+</div>
+</body></html>`
+
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatalf("doc parse: %v", err)
+	}
+
+	got := extractContentBySource(doc, "https://www.dr.dk/nyheder/indland/erhvervsskoler-faar-midler")
+	if !strings.Contains(got, "erhvervsskoler") || !strings.Contains(got, "Undervisningsministeren") {
+		t.Fatalf("expected DR fallback to Readability when .dre-article-body is absent, got: %q", got)
 	}
 }

@@ -1,6 +1,7 @@
 package scraper
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math/rand/v2"
@@ -11,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	readability "codeberg.org/readeck/go-readability/v2"
 	"github.com/PuerkitoBio/goquery"
 )
 
@@ -102,82 +104,58 @@ func ExtractFullArticle(ctx context.Context, articleURL string) (*ArticleContent
 	}, nil
 }
 
-// extractContentBySource gets content by news site
-func extractContentBySource(doc *goquery.Document, url string) string {
+// extractContentBySource gets content by news site.
+// DR uses its explicit selectors first and falls back to Readability if DR changes its DOM classes.
+func extractContentBySource(doc *goquery.Document, rawURL string) string {
 	var content string
 
 	switch {
-	case strings.Contains(url, "dr.dk"):
-		// For DR (Danmarks Radio)
+	case strings.Contains(rawURL, "dr.dk"):
 		content = extractDRContent(doc)
+		if strings.TrimSpace(content) == "" {
+			content = extractGenericContentWithURL(doc, rawURL)
+		}
 	default:
-		// Generic parser for TV2, BT, Ekstra Bladet and all other sites (strips footers/nav/ads)
-		content = extractGenericContent(doc)
+		content = extractGenericContentWithURL(doc, rawURL)
 	}
 
 	return cleanContent(content)
 }
 
-// Enhanced content extraction with better article boundary detection
+// extractDRContent extracts paragraphs using DR.dk's known article selectors.
+// Returns "" if DR changes layout so the caller falls back to Readability.
 func extractDRContent(doc *goquery.Document) string {
 	var paragraphs []string
 
-	// Try different selectors for DR with priority order - более специфичные селекторы
 	selectors := []string{
-		"article .dre-article-body p", // Основное содержимое статьи
-		".dre-article-body p",         // Альтернативный селектор
-		"article[data-article-id] p",  // Статья с ID
-		".article-content p",          // Контент статьи
-		"main article p",              // Главная статья
+		"article .dre-article-body p",
+		".dre-article-body p",
+		"article[data-article-id] p",
+		".article-content p",
+		"main article p",
 	}
 
-	articleFound := false
 	for _, selector := range selectors {
 		paragraphCount := 0
 		doc.Find(selector).Each(func(i int, s *goquery.Selection) {
-			// Останавливаемся после первых 8 параграфов чтобы не захватить другие статьи
 			if paragraphCount >= 15 {
 				return
 			}
-
 			text := strings.TrimSpace(s.Text())
-
-			// Пропускаем пустые и короткие параграфы
-			if text == "" || len(text) < 30 {
+			if text == "" || len(text) < 30 || isNavigationOrOtherArticle(text) {
 				return
 			}
-
-			// Проверяем на навигационные элементы и элементы других статей
-			if isNavigationOrOtherArticle(text) {
-				return
-			}
-
 			paragraphs = append(paragraphs, text)
 			paragraphCount++
 		})
 
-		// Если нашли контент с этим селектором, используем его
 		if len(paragraphs) >= 2 {
-			articleFound = true
-			break
+			return strings.Join(paragraphs, "\n\n")
 		}
+		paragraphs = paragraphs[:0]
 	}
 
-	// Если ничего не нашли, пробуем более общий поиск, но с жестким ограничением
-	if !articleFound {
-		doc.Find("p").Each(func(i int, s *goquery.Selection) {
-			if len(paragraphs) >= 5 { // Максимум 5 параграфа для безопасности
-				return
-			}
-
-			text := strings.TrimSpace(s.Text())
-			if len(text) > 50 && !isNavigationOrOtherArticle(text) {
-				paragraphs = append(paragraphs, text)
-			}
-		})
-	}
-
-	return strings.Join(paragraphs, "\n\n")
+	return ""
 }
 
 // isNavigationOrOtherArticle проверяет, является ли текст навигацией или частью другой статьи
@@ -223,12 +201,14 @@ func isNavigationOrOtherArticle(text string) bool {
 	}
 
 	navIndicators := []string{
-		"læs også", "se også", "følg", "cookie", "gdpr",
-		"abonnement", "privatlivspolitik", "nyhedsbrev",
-		"log ind", "opret", "del artikel", "del artiklen", "print",
-		"reklame", "annonce", "sponsor",
+		"læs også", "se også", "følg os", "følg dr", "følg tv", "følg nyheder",
+		"cookiepolitik", "cookieindstillinger", "gdpr",
+		"privatlivspolitik", "nyhedsbrev",
+		"log ind", "opret bruger", "opret profil", "opret konto", "opret abonnement",
+		"del artikel", "del artiklen", "print artikel", "print artiklen",
+		"reklame", "annonce:", "sponsoreret indhold", "sponseret indhold",
 		"sidst opdateret", "senest opdateret",
-		"redigeret", "publiceret", "dr nyheder",
+		"redigeret af", "publiceret:", "dr nyheder følger",
 		"din browser understøtter ikke",
 		"ikke muligt at afspille",
 		"vil du lytte med",
@@ -239,7 +219,6 @@ func isNavigationOrOtherArticle(text string) bool {
 		"pressenævnet",
 		"administrerende direktør",
 		"ansvarshavende chefredaktør",
-		"chefredaktør",
 		"beskyttet efter lov om ophavsret",
 		"tekst- og datamining",
 		"forbeholder sig alle rettigheder",
@@ -257,38 +236,110 @@ func isNavigationOrOtherArticle(text string) bool {
 	return false
 }
 
-// extractGenericContent is universal parser for any site
+// extractGenericContent parses any article page using Mozilla Readability
+// (with pre-stripped boilerplate and a tight semantic container fallback).
 func extractGenericContent(doc *goquery.Document) string {
-	var paragraphs []string
-	seen := make(map[string]struct{})
+	return extractGenericContentWithURL(doc, "")
+}
 
-	// Strip non-content and layout containers so scripts, templates, footers, sidebars and paywall boxes never leak
+func extractGenericContentWithURL(doc *goquery.Document, pageURL string) string {
+	if doc == nil {
+		return ""
+	}
+
+	stripNonContentNodes(doc)
+
+	if text := extractWithReadability(doc, pageURL); text != "" {
+		return text
+	}
+
+	return extractFallbackFromContainers(doc)
+}
+
+// stripNonContentNodes removes layout chrome, paywall widgets, and secondary infinite-scroll
+// <article> cards when the page has a primary <article> containing an <h1>.
+func stripNonContentNodes(doc *goquery.Document) {
 	doc.Find("script, style, noscript, template, form, footer, .footer, .site-footer, .prose-footer, [role='contentinfo'], nav, aside, .sidebar, .cookie-banner, .paywall-banner, .pw-subscribe-button, .advertisement").Remove()
 
-	// Limits chosen to feed LLM enough context but avoid capturing whole page/footer.
-	const (
-		minParagraphLen = 40
-		maxParagraphs   = 40
-		maxChars        = 8500
-	)
+	articles := doc.Find("article")
+	if articles.Length() > 1 {
+		hasPrimaryH1 := false
+		articles.EachWithBreak(func(_ int, a *goquery.Selection) bool {
+			if a.Find("h1").Length() > 0 {
+				hasPrimaryH1 = true
+				return false
+			}
+			return true
+		})
+		if hasPrimaryH1 {
+			articles.Each(func(_ int, a *goquery.Selection) {
+				if a.Find("h1").Length() == 0 {
+					a.Remove()
+				}
+			})
+		}
+	}
+}
 
+func extractWithReadability(doc *goquery.Document, pageURL string) string {
+	if len(doc.Nodes) == 0 {
+		return ""
+	}
+
+	var parsedURL *url.URL
+	if strings.TrimSpace(pageURL) != "" {
+		if u, err := url.Parse(pageURL); err == nil {
+			parsedURL = u
+		}
+	}
+
+	parser := readability.NewParser()
+	parser.CharThresholds = 120
+
+	article, err := parser.ParseDocument(doc.Nodes[0], parsedURL)
+	if err != nil || article.Node == nil {
+		return ""
+	}
+
+	var buf bytes.Buffer
+	if err := article.RenderText(&buf); err != nil {
+		return ""
+	}
+
+	lines := strings.Split(buf.String(), "\n")
+	return filterArticleParagraphs(lines, 40, 8500)
+}
+
+func extractFallbackFromContainers(doc *goquery.Document) string {
+	for _, sel := range []string{"[itemprop='articleBody']", "article", "main"} {
+		container := doc.Find(sel).First()
+		if container.Length() == 0 {
+			continue
+		}
+		var rawLines []string
+		container.Find("p").Each(func(_ int, p *goquery.Selection) {
+			rawLines = append(rawLines, p.Text())
+		})
+		if out := filterArticleParagraphs(rawLines, 40, 8500); out != "" {
+			return out
+		}
+	}
+	return ""
+}
+
+func filterArticleParagraphs(rawLines []string, maxParagraphs, maxChars int) string {
+	const minParagraphLen = 40
+
+	paragraphs := make([]string, 0, min(len(rawLines), maxParagraphs))
+	seen := make(map[string]struct{})
 	currentChars := 0
 
-	addParagraph := func(text string) bool {
-		text = strings.TrimSpace(text)
-		if text == "" {
-			return false
-		}
-		// Skip very short fragments (often captions, ads, UI labels)
-		if len(text) < minParagraphLen {
-			return false
-		}
-		// Skip navigation/ads/other-article fragments
-		if isNavigationOrOtherArticle(text) {
-			return false
+	for _, raw := range rawLines {
+		text := strings.TrimSpace(raw)
+		if len(text) < minParagraphLen || isNavigationOrOtherArticle(text) {
+			continue
 		}
 
-		// Heuristic: skip lines that are mostly punctuation/symbols
 		letters := 0
 		for _, r := range text {
 			if unicode.IsLetter(r) {
@@ -296,91 +347,21 @@ func extractGenericContent(doc *goquery.Document) string {
 			}
 		}
 		if letters < 20 {
-			return false
+			continue
 		}
 
 		key := strings.ToLower(text)
 		if _, ok := seen[key]; ok {
-			return false
+			continue
 		}
 		seen[key] = struct{}{}
 
-		// Respect global limits
-		if len(paragraphs) >= maxParagraphs {
-			return true
-		}
-		if currentChars+len(text) > maxChars {
-			return true
+		if len(paragraphs) >= maxParagraphs || currentChars+len(text) > maxChars {
+			break
 		}
 
 		paragraphs = append(paragraphs, text)
 		currentChars += len(text) + 2
-		return false
-	}
-
-	// Try article body containers one container at a time so infinite-scroll or sidebar <article> cards never leak.
-	containerSelectors := []string{
-		"[itemprop='articleBody']",
-		".article-body",
-		"article",
-		".article",
-		".content",
-		".post-content",
-		".entry-content",
-		"main",
-		"#content",
-		".text",
-	}
-
-	extractFromSelection := func(container *goquery.Selection, maxCount int) {
-		container.Find("p").EachWithBreak(func(i int, s *goquery.Selection) bool {
-			if maxCount > 0 && len(paragraphs) >= maxCount {
-				return false
-			}
-			text := strings.TrimSpace(s.Text())
-			if shouldStop := addParagraph(text); shouldStop {
-				return false
-			}
-			return true
-		})
-	}
-
-	for _, containerSel := range containerSelectors {
-		containers := doc.Find(containerSel)
-		if containers.Length() == 0 {
-			continue
-		}
-
-		// On pages with multiple <article> blocks, prefer one containing <h1> (main story) if present.
-		var target *goquery.Selection
-		if containers.Length() > 1 {
-			containers.EachWithBreak(func(i int, c *goquery.Selection) bool {
-				if c.Find("h1").Length() > 0 {
-					target = c
-					return false
-				}
-				return true
-			})
-		}
-
-		if target != nil {
-			extractFromSelection(target, 0)
-		} else {
-			containers.EachWithBreak(func(i int, c *goquery.Selection) bool {
-				extractFromSelection(c, 0)
-				// Stop immediately once a single container yields real paragraphs.
-				return len(paragraphs) == 0
-			})
-		}
-
-		if len(paragraphs) > 0 {
-			break
-		}
-	}
-
-	// Last-resort fallback when no semantic container yielded text; keep tightly capped.
-	if len(paragraphs) == 0 {
-		extractFromSelection(doc.Selection, 12)
 	}
 
 	return strings.Join(paragraphs, "\n\n")
@@ -463,8 +444,8 @@ func cleanContent(content string) string {
 		lower := strings.ToLower(line)
 		isJunk := false
 		junkIndicators := []string{
-			"cookie", "gdpr", "reklame", "annonce", "læs mere",
-			"klik her", "følg os", "del artikel", "print", "gem artikel",
+			"cookiepolitik", "cookieindstillinger", "gdpr", "reklame", "annonce:", "læs mere på",
+			"klik her", "følg os", "del artikel", "print artikel", "gem artikel",
 		}
 
 		for _, indicator := range junkIndicators {
