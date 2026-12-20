@@ -44,6 +44,9 @@ func main() {
 		if arg == "-mode=pages" || arg == "--mode=pages" {
 			botMode = "pages"
 		}
+		if arg == "-mode=approve" || arg == "--mode=approve" {
+			botMode = "approve"
+		}
 		if strings.HasPrefix(arg, "-out=") {
 			pagesOutDir = strings.TrimPrefix(arg, "-out=")
 		} else if strings.HasPrefix(arg, "--out=") {
@@ -63,6 +66,25 @@ func main() {
 		defer stop()
 		if err := pages.Run(ctx, os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_KEY"), pagesOutDir); err != nil {
 			logger.Error("Pages mode failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// Admin-approved publication mode: publishes a pre-translated draft from Neon on explicit admin button tap.
+	// Skips quiet-hours gating and does not require AI keys.
+	if botMode == "approve" {
+		logger.Init()
+		_ = os.Setenv("DRY_RUN", "false")
+		cfg, err := config.Load()
+		if err != nil && !strings.Contains(err.Error(), "AI API key") {
+			logger.Error("Config error", "error", err)
+			os.Exit(1)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := app.RunApprovePost(ctx, cfg, os.Getenv("APPROVE_HASH")); err != nil {
+			logger.Error("Approve mode failed", "error", err)
 			os.Exit(1)
 		}
 		return

@@ -344,6 +344,48 @@ func (fc *FileCache) MarkDelayedPostFailed(id int, errMsg string) error {
 	return nil
 }
 
+// SaveAdminPendingPost stores a translated admin-review draft in memory.
+func (fc *FileCache) SaveAdminPendingPost(hash, title, link, newsJSON string) error {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+
+	for i := range fc.delayedPosts {
+		if fc.delayedPosts[i].Hash == hash {
+			if fc.delayedPosts[i].Status != "sent" {
+				fc.delayedPosts[i].NewsJSON = newsJSON
+				fc.delayedPosts[i].Status = "admin_pending"
+				fc.delayedPosts[i].CreatedAt = time.Now()
+			}
+			return nil
+		}
+	}
+	fc.delayedPosts = append(fc.delayedPosts, DelayedPost{
+		ID:           len(fc.delayedPosts) + 1,
+		Hash:         hash,
+		Title:        title,
+		Link:         link,
+		NewsJSON:     newsJSON,
+		PublishAfter: time.Now(),
+		Status:       "admin_pending",
+		CreatedAt:    time.Now(),
+	})
+	return nil
+}
+
+// GetAdminPendingPost returns a pending admin-review draft by hash.
+func (fc *FileCache) GetAdminPendingPost(hash string) (*DelayedPost, error) {
+	fc.mu.RLock()
+	defer fc.mu.RUnlock()
+
+	for i := range fc.delayedPosts {
+		if fc.delayedPosts[i].Hash == hash && fc.delayedPosts[i].Status == "admin_pending" {
+			dp := fc.delayedPosts[i]
+			return &dp, nil
+		}
+	}
+	return nil, fmt.Errorf("admin pending post %q not found", hash)
+}
+
 // TryReservePublish atomically checks and reserves a news item in memory cache.
 func (fc *FileCache) TryReservePublish(hash, title, url string) (bool, error) {
 	fc.mu.Lock()

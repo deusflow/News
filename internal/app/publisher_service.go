@@ -533,16 +533,31 @@ func sendOverflowGemToAdmin(cfg *config.Config, cacheAdapter CacheAdapter, candi
 	adminCfg := *cfg
 	adminCfg.Telegram.ChatID = adminID
 
-	// Send a brief 1-line note first so the post message below stays 100% clean for 2-tap forwarding ("Hide sender name")
-	note := fmt.Sprintf("%s (оцінка %d/12, mood: %s) — не вмістився у випуск.\nПерешли повідомлення нижче у канал («Приховати ім'я відправника»), якщо хочеш опублікувати:",
+	// Save full translated draft in Neon so tapping "✅ Опублікувати в канал" publishes via -mode=approve without re-running AI.
+	savedDraft := false
+	if newsBytes, err := json.Marshal(candidate.news); err == nil {
+		if saveErr := cacheAdapter.SaveAdminPendingPost(candidate.hash, candidate.news.Title, candidate.news.Link, string(newsBytes)); saveErr != nil {
+			logger.Warn("Failed to save admin pending draft", "hash", candidate.hash, "error", saveErr)
+		} else {
+			savedDraft = true
+		}
+	}
+
+	note := fmt.Sprintf("%s (оцінка %d/12, mood: %s) — не вмістився у випуск.\nНатисни кнопку під постом, щоб опублікувати в канал або пропустити:",
 		label, candidate.news.AudienceScore, candidate.news.Mood)
 	_ = telegram.SendAdminAlert(cfg.Telegram.Token, adminID, note)
 
 	var buttons [][]telegram.InlineButton
 	if cfg.Feature.EnableInlineButtons && candidate.news.Link != "" {
-		buttons = [][]telegram.InlineButton{{
+		buttons = append(buttons, []telegram.InlineButton{
 			{Text: "🔗 Читати оригінал / Læs mere", URL: candidate.news.Link},
-		}}
+		})
+	}
+	if savedDraft && candidate.hash != "" {
+		buttons = append(buttons, []telegram.InlineButton{
+			{Text: "✅ Опублікувати в канал", CallbackData: "approve:" + candidate.hash},
+			{Text: "❌ Пропустити", CallbackData: "skip:" + candidate.hash},
+		})
 	}
 
 	_, outText, err := publisher.SendFormattedNews(&adminCfg, candidate.news, buttons)
@@ -558,7 +573,8 @@ func sendOverflowGemToAdmin(cfg *config.Config, cacheAdapter CacheAdapter, candi
 		"title", candidate.news.Title,
 		"mood", candidate.news.Mood,
 		"audience_score", candidate.news.AudienceScore,
-		"impact_score", candidate.news.ImpactScore)
+		"impact_score", candidate.news.ImpactScore,
+		"approve_buttons", savedDraft)
 }
 
 // ApplyPositiveAndSchoolBoost gives a fair lift to genuinely positive Danish stories and

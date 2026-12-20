@@ -190,3 +190,37 @@ func TestFileCache_ReservationAndIsAlreadySent(t *testing.T) {
 	}
 }
 
+func TestFileCache_AdminPendingDraftIsNotAutoPublished(t *testing.T) {
+	cache := NewFileCache("test_admin_pending.json", 48)
+
+	if err := cache.SaveAdminPendingPost("hash_pos_1", "Positive School News", "https://dr.dk/school", `{"title":"Positive School News"}`); err != nil {
+		t.Fatalf("SaveAdminPendingPost failed: %v", err)
+	}
+
+	// Must NOT appear in auto-scheduled GetReadyDelayedPosts
+	ready, err := cache.GetReadyDelayedPosts()
+	if err != nil {
+		t.Fatalf("GetReadyDelayedPosts failed: %v", err)
+	}
+	if len(ready) != 0 {
+		t.Fatalf("expected admin_pending draft not to be returned by GetReadyDelayedPosts, got %d", len(ready))
+	}
+
+	// Must be retrievable explicitly by hash
+	dp, err := cache.GetAdminPendingPost("hash_pos_1")
+	if err != nil {
+		t.Fatalf("GetAdminPendingPost failed: %v", err)
+	}
+	if dp.Title != "Positive School News" || dp.Status != "admin_pending" {
+		t.Fatalf("unexpected admin pending draft: %+v", dp)
+	}
+
+	// Once marked sent, it is no longer pending
+	if err := cache.MarkDelayedPostSent(dp.ID); err != nil {
+		t.Fatalf("MarkDelayedPostSent failed: %v", err)
+	}
+	if _, err := cache.GetAdminPendingPost("hash_pos_1"); err == nil {
+		t.Fatalf("expected sent draft not to be returned as admin_pending")
+	}
+}
+

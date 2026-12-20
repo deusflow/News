@@ -96,3 +96,37 @@ func (pc *PostgresCache) MarkDelayedPostFailed(id int, errMsg string) error {
 	_, err := pc.db.Exec(`UPDATE delayed_posts SET status = 'failed' WHERE id = $1;`, id)
 	return err
 }
+
+// SaveAdminPendingPost stores a translated news item sent to Admin DM so tapping
+// "Publish" in Telegram can publish it later via -mode=approve without re-running AI.
+func (pc *PostgresCache) SaveAdminPendingPost(hash, title, link, newsJSON string) error {
+	query := `
+		INSERT INTO delayed_posts (hash, title, link, news_json, publish_after, status, created_at)
+		VALUES ($1, $2, $3, $4, NOW(), 'admin_pending', NOW())
+		ON CONFLICT (hash) DO UPDATE
+		SET news_json = EXCLUDED.news_json, status = 'admin_pending', created_at = NOW()
+		WHERE delayed_posts.status != 'sent';
+	`
+	if _, err := pc.db.Exec(query, hash, title, link, newsJSON); err != nil {
+		return fmt.Errorf("failed to save admin pending post: %w", err)
+	}
+	return nil
+}
+
+// GetAdminPendingPost loads a pending admin-review post by its hash.
+func (pc *PostgresCache) GetAdminPendingPost(ctx context.Context, hash string) (*DelayedPost, error) {
+	query := `
+		SELECT id, hash, title, link, news_json, publish_after, status, created_at
+		FROM delayed_posts
+		WHERE hash = $1 AND status = 'admin_pending'
+		LIMIT 1;
+	`
+	var dp DelayedPost
+	err := pc.db.QueryRowContext(ctx, query, hash).Scan(
+		&dp.ID, &dp.Hash, &dp.Title, &dp.Link, &dp.NewsJSON, &dp.PublishAfter, &dp.Status, &dp.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &dp, nil
+}

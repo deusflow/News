@@ -1,0 +1,56 @@
+name: Danish News Bot - Publish Approved Draft
+
+on:
+  repository_dispatch:
+    types: [publish_approved]
+  workflow_dispatch:
+    inputs:
+      hash:
+        description: 'Draft hash from Neon delayed_posts (status=admin_pending)'
+        required: true
+
+concurrency:
+  group: approve-publish
+  cancel-in-progress: false
+
+jobs:
+  publish-approved:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      USE_POSTGRES: 'true'
+      DATABASE_TTL_HOURS: 840
+      ENABLE_INLINE_BUTTONS: 'true'
+
+      APPROVE_HASH: ${{ github.event.client_payload.hash || github.event.inputs.hash }}
+
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+
+      GO111MODULE: 'on'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.x'
+          cache: true
+
+      - name: Build
+        run: |
+          mkdir -p bin
+          go build -o bin/dknews ./cmd/dknews
+
+      - name: Publish approved post
+        run: ./bin/dknews -mode=approve

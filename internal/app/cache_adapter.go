@@ -40,12 +40,14 @@ type DLQStore interface {
 	IncrementFailedAttempts(id int, errorMsg string) error
 }
 
-// DelayedPostStore manages delayed high-impact publications.
+// DelayedPostStore manages delayed high-impact publications and admin-approved drafts.
 type DelayedPostStore interface {
 	EnqueueDelayedPost(hash string, title, link, newsJSON string, delay time.Duration) error
 	GetReadyDelayedPosts(ctx context.Context) ([]storage.DelayedPost, error)
 	MarkDelayedPostSent(id int) error
 	MarkDelayedPostFailed(id int, errMsg string) error
+	SaveAdminPendingPost(hash, title, link, newsJSON string) error
+	GetAdminPendingPost(ctx context.Context, hash string) (*storage.DelayedPost, error)
 }
 
 // SyncQueueStore manages reliable secondary delivery to Supabase.
@@ -102,6 +104,10 @@ func (f *FileCacheAdapter) MarkAsSentWithSemanticData(hash, title, link, content
 
 func (f *FileCacheAdapter) GetReadyDelayedPosts(context.Context) ([]storage.DelayedPost, error) {
 	return f.FileCache.GetReadyDelayedPosts()
+}
+
+func (f *FileCacheAdapter) GetAdminPendingPost(_ context.Context, hash string) (*storage.DelayedPost, error) {
+	return f.FileCache.GetAdminPendingPost(hash)
 }
 
 // Postgres-only capabilities (no-ops in temporary file cache mode)

@@ -1,62 +1,49 @@
-# ☁️ Гайд по настройке Cloudflare Worker (Радар Молний)
+# ☁️ Гайд по настройке Cloudflare Worker (Расписание + Молнии + Кнопки в ЛС)
 
-Этот гайд поможет тебе бесплатно настроить "радар", который будет каждые 3 минуты сканировать датские новости для экстренных (`breaking_news`) выпусков и точно по времени запускать плановые выпуски по расписанию Дании (`08:15, 10:20, 13:15, 17:25, 21:15 Europe/Copenhagen`) через `scheduled_news`, обходя задержки cron в GitHub Actions.
+Бесплатный Cloudflare Worker (`danish-news-radar`, $0/мес) решает сразу 3 задачи:
+1. **Точное расписание:** будит `news.yml` минута-в-минуту в `08:15, 10:20, 13:15, 17:25, 21:15` по Копенгагену (обходя 1–10-часовые задержки `on: schedule` в GitHub Actions).
+2. **Радар молний:** каждые 5 минут проверяет DR/TV2 на срочные новости и будит `breaking.yml`.
+3. **Кнопки одобрения в ЛС:** принимает нажатия «✅ Опублікувати в канал» / «❌ Пропустити» под позитивными и школьными новостями в твоём ЛС и запускает `approve.yml`.
 
-## Шаг 1: Создание GitHub Token (PAT)
-Cloudflare должен иметь право запускать твой GitHub Action.
-1. Зайди на GitHub: **Settings** -> **Developer settings** -> **Personal access tokens** -> **Tokens (classic)**.
-2. Нажми **Generate new token (classic)**.
-3. Введи название (например, `Cloudflare Radar`).
-4. Поставь галочку возле `repo` (Full control of private repositories).
-5. Нажми **Generate token** и скопируй его. **Он понадобится на следующем шаге.**
+---
 
-## Шаг 2: Регистрация Cloudflare
-1. Зайди на [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) и зарегистрируйся (это бесплатно, кредитка не нужна).
-2. В левом меню выбери **Workers & Pages**.
-3. Нажми синюю кнопку **Create Application**, затем **Create Worker**.
-4. В разделе **Select a method** выбери **Start with Hello World!**.
-5. Назови воркера `danish-news-radar` и нажми **Deploy**.
+## Обновление уже созданного воркера (`danish-news-radar`)
 
-## Шаг 3: Вставка кода
-1. После деплоя нажми **Edit Code**.
-2. Откроется редактор. Удали всё, что там есть.
-3. Скопируй весь код из файла `scripts/cloudflare_breaking_worker.js` (который лежит в нашем проекте) и вставь его в редактор Cloudflare.
-4. В самом начале кода убедись, что `GITHUB_OWNER` = "твой ник в гитхабе" (например, `deusflow` или `open-gsd`), и если нет, измени его.
-5. Нажми синюю кнопку **Save and Deploy** в правом верхнем углу.
+### Шаг 1. Обнови код воркера
+1. Открой [dash.cloudflare.com](https://dash.cloudflare.com) → **Compute → Workers & Pages → `danish-news-radar`**.
+2. В правом верхнем углу нажми **`</> Edit code`**.
+3. Выдели и удали старый код, вставь весь актуальный код из [`scripts/cloudflare_breaking_worker.js`](../scripts/cloudflare_breaking_worker.js).
+4. Нажми **Deploy** в правом верхнем углу и вернись на страницу воркера.
 
-## Шаг 4: Безопасное добавление токена (Секреты)
-Мы не храним токен в самом коде (это небезопасно).
-1. Выйди из редактора кода обратно в настройки Worker'а (`danish-news-radar`).
-2. Перейди во вкладку **Settings** -> **Variables and Secrets**.
-3. Нажми кнопку **Add** в разделе Secrets (или Variables, выбрав тип Secret).
-4. В поле Variable name напиши: `GITHUB_PAT`.
-5. В поле Value вставь свой токен (из Шага 1).
-6. Нажми **Deploy** (или Save). Теперь скрипт будет безопасно доставать этот токен при работе.
+### Шаг 2. Добавь / проверь секреты
+1. На странице `danish-news-radar` открой вкладку **Settings** → раздел **Variables and Secrets** → **Add**.
+2. Убедись, что добавлены 4 секрета (тип **Secret**):
+   - `GITHUB_PAT` — твой GitHub Personal Access Token (classic) с правом `repo`. *(Если старому токену больше 90 дней, лучше перевыпусти новый в GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic), выбери Expiration: No expiration или 1 year, галочка `repo`).*
+   - `TELEGRAM_TOKEN` — тот же токен бота, что лежит в секретах GitHub.
+   - `TELEGRAM_ADMIN_ID` — твой числовой Telegram ID (тот же, что в секретах GitHub).
+   - `TELEGRAM_WEBHOOK_SECRET` — любая придуманная строка из букв и цифр (например, `dknews_hook_948271`), защищает webhook от чужих запросов.
+3. Нажми **Deploy** (сохранить).
 
-## Шаг 5: Настройка расписания (Крон)
-Чтобы скрипт работал сам по себе:
-1. Выйди из редактора кода обратно в настройки Worker'а (`danish-news-radar`).
-2. Перейди во вкладку **Triggers** (Триггеры).
-3. В разделе **Cron Triggers** нажми **Add Cron Trigger**.
-4. Выбери интервал (например, каждые 3 минуты) и сохрани.
+### Шаг 3. Поставь крон раз в 5 минут
+1. В **Settings** → **Trigger Events** (или **Cron Triggers**) найди текущий триггер (сейчас раз в 10 мин).
+2. Поменяй расписание на **`*/5 * * * *`** (каждые 5 минут) и сохрани.
+3. Проверь во вкладке **Bindings**, что `DKNEWS_STATE` по-прежнему привязан (он у тебя уже есть).
 
-## Шаг 6: Защита от дубликатов (KV Storage) - Опционально, но желательно
-Чтобы бот не отправлял одну и ту же молнию каждые 3 минуты:
-1. В левом меню Cloudflare выбери **Storage & databases** -> **KV**.
-2. Нажми **Create a namespace**, назови его `DKNEWS_STATE` и нажми Add. *(Вручную никакие Key-Value туда добавлять не нужно! Скрипт сам будет записывать туда ссылки на новости, чтобы не присылать дубли).*
-3. Вернись в твой Worker (`danish-news-radar`) и перейди во вкладку **Bindings** в верхнем меню (рядом с Settings).
-4. Нажми кнопку **Add binding** и выбери **KV namespace**.
-5. Укажи **Variable name (Variable)**: `DKNEWS_STATE` и выбери созданный в выпадающем списке KV-namespace (например, `DKNEWS_STATE`). Сохрани (Deploy).
+### Шаг 4. Подключи кнопки Telegram в 1 клик
+Открой в браузере один раз ссылку (подставь свой `GITHUB_PAT`):
+```text
+https://danish-news-radar.deuswork.workers.dev/setup-webhook?token=ТВОЙ_GITHUB_PAT
+```
+На экране должно появиться:
+```text
+Status: 200
+{"ok":true,"result":true,"description":"Webhook was set"}
+```
 
-## Шаг 7: Как проверить работоспособность (Тестирование)
-Ты можешь запустить радар вручную прямо сейчас:
-1. Открой в браузере адрес своего воркера: `https://danish-news-radar.deuswork.workers.dev` (или скопируй URL со страницы воркера).
-2. На экране должно появиться сообщение: `Radar check complete. Found breaking: false, scheduled slot: none` (или найденный слот / `true`, если прямо сейчас в Дании случилось ЧП).
-3. **Как посмотреть логи работы:**
-   - Зайди в твой Worker -> вкладка **Observability** (или **логи**).
-   - Нажми **Begin log stream** (Начать стрим логов).
-   - Обнови страницу воркера в браузере.
-   - В консоли логов Cloudflare появится лог запроса. Если там нет ошибок подключения к GitHub API (красных строк), значит всё настроено идеально!
-
-🎉 **Всё готово!** 
-Теперь Cloudflare будет опрашивать сайты DR.dk и TV2. Если он увидит новость с пометкой "BREAKING", он автоматически отправит пинг в GitHub, запустится экстренный выпуск новостей в твоем Telegram-канале!
+### Шаг 5. Быстрая проверка
+Открой в браузере:
+```text
+https://danish-news-radar.deuswork.workers.dev/?token=ТВОЙ_GITHUB_PAT
+```
+Должно ответить `Radar check complete. Found breaking: false, scheduled slot: none`.
+После этого в ближайший слот (`08:15`, `10:20`, `13:15`, `17:25` или `21:15` по Дании) в GitHub Actions появится запуск `Danish News Bot - Scheduled` с пометкой `repository_dispatch`, а под следующей позитивной/школьной новостью в твоём ЛС появятся кнопки **«✅ Опублікувати в канал»** и **«❌ Пропустити»**.
