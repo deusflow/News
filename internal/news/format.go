@@ -217,260 +217,118 @@ func buildExpandableBlockquote(n News, why, fact string) string {
 	return "<blockquote expandable>" + extra.String() + "</blockquote>"
 }
 
-// ──────────────────────────────────────────────────────────────────────
-// FormatNewsWithImage — длинный пост без фото (лимит 4096 символов).
-// Используется когда фото нет или текст не влезает в caption.
-//
-// Формат:
-//
-//	💻 ТЕХНОЛОГІЇ
-//	🏙️ VIBORG
-//	🇺🇦 ВАЖЛИВО ДЛЯ УКРАЇНЦІВ
-//
-//	💬 TLDR-заголовок на украинском
-//
-//	🇩🇰 Заголовок на датском.
-//	Текст новости 2-4 предложения.
-//
-//	🇺🇦 Заголовок на украинском.
-//	Текст новости 2-4 предложения.
-//
-//	#тег1 #тег2 #тег3
-//
-//	━━━━━━━━━━━━━━━
-//	💡 Цікавий факт
-//
-// Ссылка "🔗 Читати оригінал" вынесена в inline-кнопку (app.go),
-// поэтому в тексте её нет.
-// ──────────────────────────────────────────────────────────────────────
+func firstNonEmptyString(values ...string) string {
+	for _, v := range values {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func sanitizeNewsForFormatting(n News) News {
+	n.TLDR = sanitizeAIField(n.TLDR)
+	n.FunFact = sanitizeAIField(n.FunFact)
+	n.WhyItMatters = sanitizeAIField(n.WhyItMatters)
+	n.SummaryDanish = sanitizeAIField(n.SummaryDanish)
+	n.SummaryUkrainian = sanitizeAIField(n.SummaryUkrainian)
+	n.TitleDanish = sanitizeAIField(firstNonEmptyString(n.TitleDanish, n.Title))
+	n.TitleUkrainian = sanitizeAIField(firstNonEmptyString(n.TitleUkrainian, n.Title))
+	return n
+}
+
+func formatHeaderBlock(n News) string {
+	var b strings.Builder
+	b.WriteString(formatHeader(n))
+	if tldr := strings.TrimSpace(n.TLDR); tldr != "" {
+		b.WriteString("\n\n💬 <b>")
+		b.WriteString(tldr)
+		b.WriteString("</b>")
+	}
+	return b.String()
+}
+
+func formatLangBlock(flag, title, summary string) string {
+	var b strings.Builder
+	b.WriteString(flag)
+	b.WriteString(" <b>")
+	b.WriteString(title)
+	b.WriteString("</b>")
+	if body := strings.TrimSpace(normalizeVideoLinksForTelegram(removeTitleFromSummary(summary, title))); body != "" {
+		b.WriteString("\n")
+		b.WriteString(body)
+	}
+	return b.String()
+}
+
+type postFormatOptions struct {
+	includeHeader bool
+	why           string
+	fact          string
+	tags          string
+	videoURL      string
+}
+
+func buildFormattedPost(n News, opts postFormatOptions) string {
+	parts := make([]string, 0, 6)
+	if opts.includeHeader {
+		parts = append(parts, formatHeaderBlock(n))
+	}
+	parts = append(parts,
+		formatLangBlock("🇩🇰", n.TitleDanish, n.SummaryDanish),
+		formatLangBlock("🇺🇦", n.TitleUkrainian, n.SummaryUkrainian),
+	)
+	if bq := buildExpandableBlockquote(n, opts.why, opts.fact); bq != "" {
+		parts = append(parts, bq)
+	}
+	if opts.tags != "" {
+		parts = append(parts, opts.tags)
+	}
+	if opts.videoURL != "" {
+		parts = append(parts, opts.videoURL)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// FormatNewsWithImage formats a full bilingual Telegram message (up to 4096 chars).
 func FormatNewsWithImage(n News) string {
-	n.TLDR = sanitizeAIField(n.TLDR)
-	n.FunFact = sanitizeAIField(n.FunFact)
-	n.WhyItMatters = sanitizeAIField(n.WhyItMatters)
-	n.SummaryDanish = sanitizeAIField(n.SummaryDanish)
-	n.SummaryUkrainian = sanitizeAIField(n.SummaryUkrainian)
-
-	var b strings.Builder
-
-	// 1. Тема
-	b.WriteString(formatHeader(n))
-	b.WriteString("\n\n")
-
-	// 2. TLDR-заголовок
-	if tldr := strings.TrimSpace(n.TLDR); tldr != "" {
-		b.WriteString("💬 <b>")
-		b.WriteString(tldr)
-		b.WriteString("</b>\n\n")
-	}
-
-	// 3. Датская версия: заголовок + body
-	dkRawTitle := strings.TrimSpace(n.TitleDanish)
-	if dkRawTitle == "" {
-		dkRawTitle = strings.TrimSpace(n.Title)
-	}
-	dkTitle := sanitizeAIField(dkRawTitle)
-	b.WriteString("🇩🇰 <b>")
-	b.WriteString(dkTitle)
-	b.WriteString("</b>")
-	if dk := strings.TrimSpace(normalizeVideoLinksForTelegram(removeTitleFromSummary(n.SummaryDanish, dkTitle))); dk != "" {
-		b.WriteString("\n")
-		b.WriteString(dk)
-	}
-	b.WriteString("\n\n")
-
-	// 4. Украинская версия: заголовок + body
-	ukRawTitle := strings.TrimSpace(n.TitleUkrainian)
-	if ukRawTitle == "" {
-		ukRawTitle = strings.TrimSpace(n.Title)
-	}
-	ukTitle := sanitizeAIField(ukRawTitle)
-	b.WriteString("🇺🇦 <b>")
-	b.WriteString(ukTitle)
-	b.WriteString("</b>")
-	if ua := strings.TrimSpace(normalizeVideoLinksForTelegram(removeTitleFromSummary(n.SummaryUkrainian, ukTitle))); ua != "" {
-		b.WriteString("\n")
-		b.WriteString(ua)
-	}
-	b.WriteString("\n\n")
-
-	// 5 & 7. Почему это важно и Факт (в expandable blockquote)
-	if bq := buildExpandableBlockquote(n, n.WhyItMatters, n.FunFact); bq != "" {
-		b.WriteString(bq)
-		b.WriteString("\n\n")
-	}
-
-	// 6. Теги
-	if tags := formatTags(n.Tags); tags != "" {
-		b.WriteString(tags)
-		b.WriteString("\n")
-	}
-
-	// 8. YouTube URL (plain text at the end for native Telegram preview)
-	if videoURL := ExtractVideoURL(n); videoURL != "" {
-		b.WriteString("\n\n")
-		b.WriteString(videoURL)
-	}
-
-	return b.String()
+	n = sanitizeNewsForFormatting(n)
+	return buildFormattedPost(n, postFormatOptions{
+		includeHeader: true,
+		why:           n.WhyItMatters,
+		fact:          n.FunFact,
+		tags:          formatTags(n.Tags),
+		videoURL:      ExtractVideoURL(n),
+	})
 }
 
-// ──────────────────────────────────────────────────────────────────────
-// FormatLongreadTeaser — короткий тізер для фотографії.
-// Формат:
-// 💻 ТЕХНОЛОГІЇ
-//
-// 💬 TLDR-заголовок
-//
-// 👇 Детальний розбір читайте у наступному повідомленні
-// ──────────────────────────────────────────────────────────────────────
+// FormatLongreadTeaser formats a short photo teaser pointing to the full reply body.
 func FormatLongreadTeaser(n News) string {
-	n.TLDR = sanitizeAIField(n.TLDR)
-
-	var b strings.Builder
-	b.WriteString(formatHeader(n))
-	b.WriteString("\n\n")
-
-	if tldr := strings.TrimSpace(n.TLDR); tldr != "" {
-		b.WriteString("💬 <b>")
-		b.WriteString(tldr)
-		b.WriteString("</b>\n\n")
-	}
-
-	b.WriteString("👇 <i>Детальний розбір читайте у наступному повідомленні</i>")
-
-	return b.String()
+	n = sanitizeNewsForFormatting(n)
+	return formatHeaderBlock(n) + "\n\n👇 <i>Детальний розбір читайте у наступному повідомленні</i>"
 }
 
-// ──────────────────────────────────────────────────────────────────────
-// FormatLongreadBody — повний лонгрід для відповіді (реплаю).
-// Формат такий самий як FormatNewsWithImage, але без Header та TLDR,
-// щоб уникнути дублювання інформації, яка вже є в тізері.
-// ──────────────────────────────────────────────────────────────────────
+// FormatLongreadBody formats the full bilingual body reply without duplicating the teaser header or TLDR.
 func FormatLongreadBody(n News) string {
-	n.FunFact = sanitizeAIField(n.FunFact)
-	n.WhyItMatters = sanitizeAIField(n.WhyItMatters)
-	n.SummaryDanish = sanitizeAIField(n.SummaryDanish)
-	n.SummaryUkrainian = sanitizeAIField(n.SummaryUkrainian)
-
-	var b strings.Builder
-
-	// 1. Датская версия: заголовок + body
-	dkRawTitle := strings.TrimSpace(n.TitleDanish)
-	if dkRawTitle == "" {
-		dkRawTitle = strings.TrimSpace(n.Title)
-	}
-	dkTitle := sanitizeAIField(dkRawTitle)
-	b.WriteString("🇩🇰 <b>")
-	b.WriteString(dkTitle)
-	b.WriteString("</b>")
-	if dk := strings.TrimSpace(normalizeVideoLinksForTelegram(removeTitleFromSummary(n.SummaryDanish, dkTitle))); dk != "" {
-		b.WriteString("\n")
-		b.WriteString(dk)
-	}
-	b.WriteString("\n\n")
-
-	// 2. Украинская версия: заголовок + body
-	ukRawTitle := strings.TrimSpace(n.TitleUkrainian)
-	if ukRawTitle == "" {
-		ukRawTitle = strings.TrimSpace(n.Title)
-	}
-	ukTitle := sanitizeAIField(ukRawTitle)
-	b.WriteString("🇺🇦 <b>")
-	b.WriteString(ukTitle)
-	b.WriteString("</b>")
-	if ua := strings.TrimSpace(normalizeVideoLinksForTelegram(removeTitleFromSummary(n.SummaryUkrainian, ukTitle))); ua != "" {
-		b.WriteString("\n")
-		b.WriteString(ua)
-	}
-	b.WriteString("\n\n")
-
-	// 3 & 5. Почему это важно и Факт (в expandable blockquote)
-	if bq := buildExpandableBlockquote(n, n.WhyItMatters, n.FunFact); bq != "" {
-		b.WriteString(bq)
-		b.WriteString("\n\n")
-	}
-
-	// 4. Теги
-	if tags := formatTags(n.Tags); tags != "" {
-		b.WriteString(tags)
-		b.WriteString("\n")
-	}
-
-	// 6. YouTube URL
-	if videoURL := ExtractVideoURL(n); videoURL != "" {
-		b.WriteString("\n\n")
-		b.WriteString(videoURL)
-	}
-
-	return b.String()
+	n = sanitizeNewsForFormatting(n)
+	return buildFormattedPost(n, postFormatOptions{
+		includeHeader: false,
+		why:           n.WhyItMatters,
+		fact:          n.FunFact,
+		tags:          formatTags(n.Tags),
+		videoURL:      ExtractVideoURL(n),
+	})
 }
 
-// ──────────────────────────────────────────────────────────────────────
-// FormatCaptionForPhoto — подпись под фото (лимит 1024 символа Telegram).
-//
-// ВАЖНО: эта функция НИКОГДА не обрезает контент.
-// Если текст не влезает в maxLen — возвращает "".
-// ShouldUsePhoto проверит это и переключится на текстовый режим (4096 лимит),
-// где новость будет показана полностью на обоих языках одинаковой длины.
-//
-// Приоритет при нехватке места:
-//  1. Убрать fun_fact
-//  2. Убрать теги
-//  3. Если core (header+tldr+DK+UA) не влезает — вернуть "" → текстовый режим
-//
-// ──────────────────────────────────────────────────────────────────────
 func buildCaptionCore(n News) string {
-	tldr := sanitizeAIField(n.TLDR)
-	summaryDanish := sanitizeAIField(n.SummaryDanish)
-	summaryUkrainian := sanitizeAIField(n.SummaryUkrainian)
-
-	dkRawTitle := strings.TrimSpace(n.TitleDanish)
-	if dkRawTitle == "" {
-		dkRawTitle = strings.TrimSpace(n.Title)
-	}
-	dkTitle := sanitizeAIField(dkRawTitle)
-
-	ukRawTitle := strings.TrimSpace(n.TitleUkrainian)
-	if ukRawTitle == "" {
-		ukRawTitle = strings.TrimSpace(n.Title)
-	}
-	ukTitle := sanitizeAIField(ukRawTitle)
-
-	dkBody := strings.TrimSpace(normalizeVideoLinksForTelegram(removeTitleFromSummary(summaryDanish, dkTitle)))
-	uaBody := strings.TrimSpace(normalizeVideoLinksForTelegram(removeTitleFromSummary(summaryUkrainian, ukTitle)))
-
-	var sb strings.Builder
-	sb.WriteString(formatHeader(n))
-	sb.WriteString("\n\n")
-	if tldr != "" {
-		sb.WriteString("💬 <b>")
-		sb.WriteString(tldr)
-		sb.WriteString("</b>\n\n")
-	}
-	sb.WriteString("🇩🇰 <b>")
-	sb.WriteString(dkTitle)
-	sb.WriteString("</b>")
-	if dkBody != "" {
-		sb.WriteString("\n")
-		sb.WriteString(dkBody)
-	}
-	sb.WriteString("\n\n")
-	sb.WriteString("🇺🇦 <b>")
-	sb.WriteString(ukTitle)
-	sb.WriteString("</b>")
-	if uaBody != "" {
-		sb.WriteString("\n")
-		sb.WriteString(uaBody)
-	}
-	return sb.String()
+	n = sanitizeNewsForFormatting(n)
+	return buildFormattedPost(n, postFormatOptions{includeHeader: true})
 }
 
+// FormatCaptionForPhoto formats a photo caption within Telegram's 1024-rune limit,
+// gracefully shedding optional blocks (fun fact -> tags -> why it matters) before truncating.
 func FormatCaptionForPhoto(n News, maxLen int) string {
-	n.TLDR = sanitizeAIField(n.TLDR)
-	n.FunFact = sanitizeAIField(n.FunFact)
-	n.WhyItMatters = sanitizeAIField(n.WhyItMatters)
-	n.SummaryDanish = sanitizeAIField(n.SummaryDanish)
-	n.SummaryUkrainian = sanitizeAIField(n.SummaryUkrainian)
+	n = sanitizeNewsForFormatting(n)
 
 	// Telegram API hard limit for photo captions is 1024 characters.
 	// Do NOT raise this above 1024 — Telegram will reject the request with 400.
@@ -478,30 +336,18 @@ func FormatCaptionForPhoto(n News, maxLen int) string {
 		maxLen = 1024
 	}
 
-	why := strings.TrimSpace(n.WhyItMatters)
-	core := buildCaptionCore(n)
-
-	// If core alone exceeds maxLen — cleanly truncate at sentence boundary and close tags.
+	core := buildFormattedPost(n, postFormatOptions{includeHeader: true})
 	if utf8.RuneCountInString(core) > maxLen {
 		return TruncateCaptionHTML(core, maxLen)
 	}
 
-	tags := formatTags(n.Tags)
+	why := strings.TrimSpace(n.WhyItMatters)
 	fact := strings.TrimSpace(n.FunFact)
-
-	assemble := func(w, f, t string) string {
-		res := core
-		if bq := buildExpandableBlockquote(n, w, f); bq != "" {
-			res += "\n\n" + bq
-		}
-		if t != "" {
-			res += "\n\n" + t
-		}
-		return res
-	}
+	tags := formatTags(n.Tags)
+	videoURL := ExtractVideoURL(n)
 
 	tryVideo := func(s string) string {
-		if videoURL := ExtractVideoURL(n); videoURL != "" {
+		if videoURL != "" {
 			withVid := s + "\n\n" + videoURL
 			if utf8.RuneCountInString(withVid) <= maxLen {
 				return withVid
@@ -510,31 +356,21 @@ func FormatCaptionForPhoto(n News, maxLen int) string {
 		return s
 	}
 
-	// 1. Try everything (why, fact, tags)
-	if fact != "" {
-		full := assemble(why, fact, tags)
-		if utf8.RuneCountInString(full) <= maxLen {
-			return tryVideo(full)
+	variants := []postFormatOptions{
+		{includeHeader: true, why: why, fact: fact, tags: tags},
+		{includeHeader: true, why: why, tags: tags},
+		{includeHeader: true, why: why},
+	}
+	for _, opts := range variants {
+		if opts.why == "" && opts.fact == "" && opts.tags == "" {
+			continue
+		}
+		candidate := buildFormattedPost(n, opts)
+		if utf8.RuneCountInString(candidate) <= maxLen {
+			return tryVideo(candidate)
 		}
 	}
 
-	// 2. Fact didn't fit, try dropping fact (why, tags)
-	if tags != "" {
-		withTags := assemble(why, "", tags)
-		if utf8.RuneCountInString(withTags) <= maxLen {
-			return tryVideo(withTags)
-		}
-	}
-
-	// 3. Tags didn't fit, try dropping tags (why)
-	if why != "" {
-		withWhy := assemble(why, "", "")
-		if utf8.RuneCountInString(withWhy) <= maxLen {
-			return tryVideo(withWhy)
-		}
-	}
-
-	// 4. Why didn't fit, core only
 	caption := tryVideo(core)
 	if utf8.RuneCountInString(caption) > maxLen {
 		caption = TruncateCaptionHTML(caption, maxLen)

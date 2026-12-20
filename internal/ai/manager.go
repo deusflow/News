@@ -325,53 +325,65 @@ func (m *Manager) worker(ctx context.Context) {
 	}
 }
 
-// executeWithFallback пробует каждого провайдера по очереди.
-// Если провайдер вернул 429 с Retry-After — ждём ровно столько, сколько просят,
-// и повторяем этого же провайдера один раз перед переходом к следующему.
-// Если передан validate и ответ не проходит проверку качества (например, брак украинского
-// или галлюцинация числа), провайдер не банится, а выполняется автоматический фоллбэк на следующий.
-func (m *Manager) executeWithFallback(ctx context.Context, title, content, systemPrompt, userPrompt string, validate ResponseValidator) (*Response, error) {
+// runWithFallback executes an AI provider call across the ordered provider list with unified
+// cooldown checks, hard per-provider request limits, RPM throttling, short Retry-After retries,
+// and optional quality validation (which falls back without penalizing the provider with cooldown).
+func runWithFallback[T any](
+	m *Manager,
+	ctx context.Context,
+	providers []Provider,
+	modeLabel string,
+	invoke func(Provider) (T, error),
+	validateResult func(Provider, T) error,
+) (T, error) {
+	var zero T
 	var lastErr error
 
-	for _, provider := range m.providers {
-		if m.isCooldown(provider.Name()) {
-			logger.Info("AI provider on cooldown, skipping", "provider", provider.Name())
+	for _, provider := range providers {
+		pName := provider.Name()
+
+		if m.isCooldown(pName) {
+			logger.Info("AI provider on cooldown, skipping", "provider", pName, "mode", modeLabel)
 			continue
 		}
 
-		if m.providerLimitReached(provider.Name()) {
-			logger.Warn("AI provider request limit reached, skipping", "provider", provider.Name(), "limit", m.maxRequests)
-			lastErr = fmt.Errorf("AI provider %s hard limit reached: %d requests per run", provider.Name(), m.maxRequests)
+		if m.providerLimitReached(pName) {
+			logger.Warn("AI provider request limit reached, skipping", "provider", pName, "mode", modeLabel, "limit", m.maxRequests)
+			lastErr = fmt.Errorf("AI provider %s hard limit reached: %d requests per run", pName, m.maxRequests)
 			continue
 		}
 
-		if err := m.waitForProvider(ctx, provider.Name()); err != nil {
-			return nil, err
+		if err := m.waitForProvider(ctx, pName); err != nil {
+			return zero, err
 		}
 
-		logger.Info("trying AI provider", "provider", provider.Name())
+		logger.Info("trying AI provider", "provider", pName, "mode", modeLabel)
+		m.recordProviderCall(pName)
 
-		m.recordProviderCall(provider.Name())
-		rsp, err := provider.Generate(ctx, title, content, systemPrompt, userPrompt)
-		m.lastCallByProvider[provider.Name()] = time.Now()
+		res, err := invoke(provider)
+		m.lastCallByProvider[pName] = time.Now()
 		if err == nil {
-			if validate != nil {
-				if valErr := validate(rsp); valErr != nil {
+			if validateResult != nil {
+				if valErr := validateResult(provider, res); valErr != nil {
 					logger.Warn("AI response rejected by quality validator, trying next provider",
-						"provider", provider.Name(),
-						"title", title,
+						"provider", pName,
+						"mode", modeLabel,
 						"error", valErr)
 					lastErr = valErr
 					continue
 				}
 			}
-			logger.Info("AI success", "provider", provider.Name(), "ai_request_count", m.requestCount, "provider_request_count", m.providerRequestCount[provider.Name()])
-			return rsp, nil
+			logger.Info("AI success",
+				"provider", pName,
+				"mode", modeLabel,
+				"ai_request_count", m.requestCount,
+				"provider_request_count", m.providerRequestCount[pName])
+			return res, nil
 		}
 
 		if isExhaustionError(err) {
-			m.markCooldown(provider.Name(), 5*time.Minute)
-			logger.Warn("AI provider exhausted, falling back", "provider", provider.Name(), "error", err)
+			m.markCooldown(pName, 5*time.Minute)
+			logger.Warn("AI provider exhausted, falling back", "provider", pName, "mode", modeLabel, "error", err)
 			lastErr = err
 			continue
 		}
@@ -379,9 +391,10 @@ func (m *Manager) executeWithFallback(ctx context.Context, title, content, syste
 		retryAfter := extractRetryAfterSeconds(err)
 		if retryAfter > 20 {
 			cooldown := time.Duration(retryAfter+2) * time.Second
-			m.markCooldown(provider.Name(), cooldown)
+			m.markCooldown(pName, cooldown)
 			logger.Warn("AI provider rate limited for long period, marking cooldown",
-				"provider", provider.Name(),
+				"provider", pName,
+				"mode", modeLabel,
 				"wait_sec", retryAfter,
 				"cooldown", cooldown)
 			lastErr = err
@@ -389,8 +402,9 @@ func (m *Manager) executeWithFallback(ctx context.Context, title, content, syste
 		}
 
 		if retryAfter > 0 && retryAfter <= 20 {
-			logger.Warn("AI provider rate limited",
-				"provider", provider.Name(),
+			logger.Warn("AI provider rate limited, waiting to retry",
+				"provider", pName,
+				"mode", modeLabel,
 				"wait_sec", retryAfter)
 			if m.metrics != nil {
 				m.metrics.IncrementAIRetry()
@@ -401,128 +415,85 @@ func (m *Manager) executeWithFallback(ctx context.Context, title, content, syste
 			case <-timer.C:
 			case <-ctx.Done():
 				timer.Stop()
-				return nil, ctx.Err()
+				return zero, ctx.Err()
 			}
 
-			if m.providerLimitReached(provider.Name()) {
-				logger.Warn("AI provider request limit reached before retry, falling back", "provider", provider.Name(), "limit", m.maxRequests)
-				lastErr = fmt.Errorf("AI provider %s hard limit reached during retry: %d requests per run", provider.Name(), m.maxRequests)
+			if m.providerLimitReached(pName) {
+				logger.Warn("AI provider request limit reached before retry, falling back", "provider", pName, "mode", modeLabel, "limit", m.maxRequests)
+				lastErr = fmt.Errorf("AI provider %s hard limit reached during retry: %d requests per run", pName, m.maxRequests)
 				continue
 			}
 
-			m.recordProviderCall(provider.Name())
-			resp2, err2 := provider.Generate(ctx, title, content, systemPrompt, userPrompt)
-			m.lastCallByProvider[provider.Name()] = time.Now()
+			m.recordProviderCall(pName)
+			res2, err2 := invoke(provider)
+			m.lastCallByProvider[pName] = time.Now()
 			if err2 == nil {
-				if validate != nil {
-					if valErr := validate(resp2); valErr != nil {
+				if validateResult != nil {
+					if valErr := validateResult(provider, res2); valErr != nil {
 						logger.Warn("AI response rejected by quality validator after rate-limit wait, trying next provider",
-							"provider", provider.Name(),
-							"title", title,
+							"provider", pName,
+							"mode", modeLabel,
 							"error", valErr)
 						lastErr = valErr
 						continue
 					}
 				}
-				logger.Info("AI success after rate-limit wait", "provider", provider.Name(), "ai_request_count", m.requestCount, "provider_request_count", m.providerRequestCount[provider.Name()])
-				return resp2, nil
+				logger.Info("AI success after rate-limit wait",
+					"provider", pName,
+					"mode", modeLabel,
+					"ai_request_count", m.requestCount,
+					"provider_request_count", m.providerRequestCount[pName])
+				return res2, nil
 			}
-			m.markCooldown(provider.Name(), 5*time.Minute)
+			m.markCooldown(pName, 5*time.Minute)
 			lastErr = err2
 			continue
 		}
 
-		logger.Warn("AI provider failed", "provider", provider.Name(), "error", err)
+		logger.Warn("AI provider failed", "provider", pName, "mode", modeLabel, "error", err)
 		lastErr = err
 	}
 
-	return nil, fmt.Errorf("all AI providers failed, last error: %v", lastErr)
+	if lastErr != nil {
+		return zero, fmt.Errorf("all AI providers failed (%s), last error: %w", modeLabel, lastErr)
+	}
+	return zero, fmt.Errorf("no AI providers available (%s)", modeLabel)
 }
 
-// executeRawWithFallback tries each provider in turn for a raw text response.
-// When routine is true (e.g. headline triage), cheap/fast models are tried first so top translation
-// models keep their quota for actual news translation and editorial writing.
+func (m *Manager) executeWithFallback(ctx context.Context, title, content, systemPrompt, userPrompt string, validate ResponseValidator) (*Response, error) {
+	var validatorFn func(Provider, *Response) error
+	if validate != nil {
+		validatorFn = func(_ Provider, resp *Response) error {
+			return validate(resp)
+		}
+	}
+	return runWithFallback(
+		m,
+		ctx,
+		m.providers,
+		"generate",
+		func(p Provider) (*Response, error) {
+			return p.Generate(ctx, title, content, systemPrompt, userPrompt)
+		},
+		validatorFn,
+	)
+}
+
 func (m *Manager) executeRawWithFallback(ctx context.Context, systemPrompt, userPrompt string, routine bool) (string, error) {
-	var lastErr error
-	providers := m.orderedProviders(routine)
-
-	for _, provider := range providers {
-		if m.isCooldown(provider.Name()) {
-			logger.Info("AI provider on cooldown, skipping", "provider", provider.Name(), "routine", routine)
-			continue
-		}
-
-		if m.providerLimitReached(provider.Name()) {
-			logger.Warn("AI provider request limit reached, skipping raw", "provider", provider.Name(), "limit", m.maxRequests)
-			lastErr = fmt.Errorf("AI provider %s hard limit reached: %d requests per run", provider.Name(), m.maxRequests)
-			continue
-		}
-
-		if err := m.waitForProvider(ctx, provider.Name()); err != nil {
-			return "", err
-		}
-
-		m.recordProviderCall(provider.Name())
-		logger.Info("trying AI provider (raw)", "provider", provider.Name(), "routine", routine)
-
-		rawText, err := provider.GenerateRaw(ctx, systemPrompt, userPrompt)
-		m.lastCallByProvider[provider.Name()] = time.Now()
-		if err != nil {
-			logger.Error("Provider Raw failed", "provider", provider.Name(), "routine", routine, "error", err)
-
-			if isExhaustionError(err) {
-				m.markCooldown(provider.Name(), 5*time.Minute)
-				lastErr = err
-				continue
-			}
-
-			retryAfter := extractRetryAfterSeconds(err)
-			if retryAfter > 20 {
-				cooldown := time.Duration(retryAfter+2) * time.Second
-				m.markCooldown(provider.Name(), cooldown)
-				lastErr = err
-				continue
-			}
-
-			if retryAfter > 0 && retryAfter <= 20 {
-				logger.Warn("Rate limited Raw", "provider", provider.Name(), "wait_sec", retryAfter)
-				timer := time.NewTimer(time.Duration(retryAfter+2) * time.Second)
-				select {
-				case <-timer.C:
-				case <-ctx.Done():
-					timer.Stop()
-					return "", ctx.Err()
-				}
-
-				if m.providerLimitReached(provider.Name()) {
-					lastErr = fmt.Errorf("AI provider %s hard limit reached during raw retry: %d requests per run", provider.Name(), m.maxRequests)
-					continue
-				}
-
-				m.recordProviderCall(provider.Name())
-				rawText2, retryErr := provider.GenerateRaw(ctx, systemPrompt, userPrompt)
-				m.lastCallByProvider[provider.Name()] = time.Now()
-				if retryErr == nil {
-					logger.Info("AI raw success after rate-limit wait", "provider", provider.Name(), "routine", routine)
-					return rawText2, nil
-				}
-				m.markCooldown(provider.Name(), 5*time.Minute)
-				lastErr = retryErr
-				continue
-			}
-
-			lastErr = err
-			continue
-		}
-
-		logger.Info("AI raw success", "provider", provider.Name(), "routine", routine, "provider_request_count", m.providerRequestCount[provider.Name()])
-		return rawText, nil
+	modeLabel := "raw"
+	if routine {
+		modeLabel = "routine"
 	}
-
-	if lastErr != nil {
-		return "", fmt.Errorf("all providers failed. last error: %w", lastErr)
-	}
-	return "", fmt.Errorf("no AI providers available")
+	return runWithFallback(
+		m,
+		ctx,
+		m.orderedProviders(routine),
+		modeLabel,
+		func(p Provider) (string, error) {
+			return p.GenerateRaw(ctx, systemPrompt, userPrompt)
+		},
+		nil,
+	)
 }
 
 // Generate requests a standard JSON-parsed AI response.

@@ -221,3 +221,34 @@ func TestBuildCopyTextSnippet(t *testing.T) {
 	}
 }
 
+func TestFormatLongreadTeaserAndBody_ShareBuilderWithoutHeaderDup(t *testing.T) {
+	n := News{
+		Title:            "Ny reform",
+		TitleDanish:      "Ny reform for skoler",
+		TitleUkrainian:   "Нова реформа для шкіл",
+		TLDR:             "Важливе рішення",
+		SummaryDanish:    "Dansk forklaring.",
+		SummaryUkrainian: "Українське пояснення.",
+		WhyItMatters:     "Краща освіта.",
+		FunFact:          "У Данії багато шкіл.",
+		Category:         "education",
+		Tags:             []string{"школи"},
+	}
+
+	teaser := FormatLongreadTeaser(n)
+	if !strings.Contains(teaser, "ОСВІТА") || !strings.Contains(teaser, "Важливе рішення") {
+		t.Fatalf("expected header and TLDR in teaser, got %q", teaser)
+	}
+
+	body := FormatLongreadBody(n)
+	if strings.Contains(body, "ОСВІТА") || strings.Contains(body, "Важливе рішення") {
+		t.Fatalf("expected body not to duplicate teaser header/TLDR, got %q", body)
+	}
+	if !strings.Contains(body, "🇩🇰 <b>Ny reform for skoler</b>") || !strings.Contains(body, "🇺🇦 <b>Нова реформа для шкіл</b>") {
+		t.Fatalf("expected bilingual blocks in longread body, got %q", body)
+	}
+	if !strings.Contains(body, "#школи") || !strings.Contains(body, "Краща освіта.") {
+		t.Fatalf("expected tags and why_it_matters in longread body, got %q", body)
+	}
+}
+
