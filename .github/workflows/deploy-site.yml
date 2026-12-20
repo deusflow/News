@@ -104,13 +104,22 @@ jobs:
         if: steps.check_fresh.outputs.should_deploy == 'true'
         uses: actions/configure-pages@v5
 
+      # 4.5. Налаштування Go
+      - name: Setup Go
+        if: steps.check_fresh.outputs.should_deploy == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.x'
+          cache: true
+
       # 5. Generate markdown files from Supabase (fresh data every build)
       - name: Generate pages from Supabase
         if: steps.check_fresh.outputs.should_deploy == 'true'
         run: |
           echo "📥 Fetching latest news from Supabase and generating markdown..."
-          chmod +x scripts/generate-pages.sh
-          ./scripts/generate-pages.sh
+          mkdir -p bin
+          go build -o bin/dknews ./cmd/dknews
+          ./bin/dknews -mode=pages
           
           echo "✅ Generated posts:"
           ls -lh website/content/posts/ || echo "No posts directory yet"

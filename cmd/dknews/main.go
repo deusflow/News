@@ -19,13 +19,15 @@ import (
 	"github.com/deusflow/News/internal/digest"
 	"github.com/deusflow/News/internal/logger"
 	"github.com/deusflow/News/internal/metrics"
+	"github.com/deusflow/News/internal/pages"
 )
 
 func main() {
 	loadDotEnvIfPresent(".env")
 
-	// Check for bot execution mode and dry-run flag first
+	// Check for bot execution mode, output dir, and dry-run flag first
 	botMode := os.Getenv("BOT_MODE")
+	pagesOutDir := os.Getenv("PAGES_OUTPUT_DIR")
 	for i, arg := range os.Args {
 		if arg == "-dry-run" || arg == "--dry-run" {
 			_ = os.Setenv("DRY_RUN", "true")
@@ -39,9 +41,31 @@ func main() {
 		if arg == "-mode=calendar" || arg == "--mode=calendar" || arg == "-mode=monthly" || arg == "--mode=monthly" {
 			botMode = "calendar"
 		}
+		if arg == "-mode=pages" || arg == "--mode=pages" {
+			botMode = "pages"
+		}
+		if strings.HasPrefix(arg, "-out=") {
+			pagesOutDir = strings.TrimPrefix(arg, "-out=")
+		} else if strings.HasPrefix(arg, "--out=") {
+			pagesOutDir = strings.TrimPrefix(arg, "--out=")
+		} else if (arg == "-out" || arg == "--out") && i+1 < len(os.Args) {
+			pagesOutDir = os.Args[i+1]
+		}
 		if (arg == "-mode" || arg == "--mode") && i+1 < len(os.Args) {
 			botMode = os.Args[i+1]
 		}
+	}
+
+	// Standalone site generation mode: reads Supabase archive only, does not need Telegram/AI keys or quiet-hours gating.
+	if botMode == "pages" {
+		logger.Init()
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := pages.Run(ctx, os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_KEY"), pagesOutDir); err != nil {
+			logger.Error("Pages mode failed", "error", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	// Timezone Gating: on scheduled cron runs, verify that current time in Europe/Copenhagen

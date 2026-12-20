@@ -89,7 +89,7 @@ with significant numbers, and optional semantic dedup:
   `delayed_posts` for scheduled high-impact second stories, `fun_fact_cache`,
   Supabase sync queue). Expired rows are cleaned on schedule.
 - **Supabase** — secondary archive for the website; the site build reads from it
-  (`scripts/generate-pages.sh`), so the bot never needs to commit markdown back to git.
+  via `./bin/dknews -mode=pages`, so the bot never needs to commit markdown back to git.
 - A file cache (`sent_news.json`) exists as a fallback when PostgreSQL is disabled
   (used by the test workflow).
 
@@ -184,18 +184,17 @@ go run ./cmd/dknews -mode=breaking
 │   ├── logger/             # Structured logging
 │   ├── metrics/            # Run metrics + health endpoint data
 │   ├── news/               # Scoring, relevance gates, prompts, formatting
+│   ├── pages/              # Supabase → Hugo markdown generator (-mode=pages)
 │   ├── publisher/          # Telegram media formatting & delivery engine
 │   ├── rss/                # RSS/Atom fetching
 │   ├── scraper/            # Article extraction (incl. nyidanmark parser)
 │   ├── telegram/           # Telegram API client (messages, buttons, YouTube)
-│   ├── storage/            # Neon PostgreSQL + Supabase repositories, file cache
-│   └── website/            # Hugo markdown generator
+│   └── storage/            # Neon PostgreSQL + Supabase repositories, file cache
 ├── configs/
 │   ├── feeds.yaml          # RSS sources list
 │   └── keywords.yaml       # Keyword scoring weights
 ├── scripts/
 │   ├── cloudflare_breaking_worker.js  # Optional edge radar for breaking mode
-│   ├── generate-pages.sh   # Supabase → Hugo markdown (site deploy)
 │   └── supabase-migration.sql
 ├── website/                # Hugo site source
 └── .github/workflows/      # All CI schedules and the Pages deployment

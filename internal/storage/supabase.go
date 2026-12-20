@@ -240,6 +240,28 @@ func (c *SupabaseClient) GetActiveNews(ctx context.Context, limit int) ([]NewsAr
 	return c.fetchNews(ctx, reqURL)
 }
 
+// GetAllActiveNews retrieves all non-archived news ordered newest first with retry support.
+func (c *SupabaseClient) GetAllActiveNews(ctx context.Context) ([]NewsArchive, error) {
+	reqURL := fmt.Sprintf("%s/rest/v1/news_archive?is_archived=eq.false&order=published_at.desc", c.url)
+
+	resp, err := c.retryableRequest(ctx, "GET", reqURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch active news from supabase: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("supabase error (status %d): %s", resp.StatusCode, string(respBody))
+	}
+
+	var items []NewsArchive
+	if err := json.NewDecoder(resp.Body).Decode(&items); err != nil {
+		return nil, fmt.Errorf("failed to decode supabase active news: %w", err)
+	}
+	return items, nil
+}
+
 // GetNewsByDate retrieves news for a specific date
 func (c *SupabaseClient) GetNewsByDate(ctx context.Context, date time.Time) ([]NewsArchive, error) {
 	startOfDay := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
