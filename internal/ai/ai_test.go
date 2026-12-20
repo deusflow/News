@@ -574,3 +574,122 @@ func TestResponseUnmarshalJSON_StoryClusterKeyArrayAndString(t *testing.T) {
 		t.Errorf("got %q, want %q", r2.StoryClusterKey, "nyborg-ai-ban")
 	}
 }
+
+func TestManager_GenerateRoutine_UsesCheapTierBeforeTopModels(t *testing.T) {
+	t.Setenv("AI_REQUEST_DELAY_SECONDS", "0")
+	m := metrics.New()
+
+	topHelium := &mockProvider{
+		name:        "gemini:gemini-helium",
+		rawResponse: `{"selected":[0]}`,
+		response: &ai.Response{
+			Danish: "Helium", Ukrainian: "Хеліум", TLDR: "TLDR", AudienceScore: 9,
+		},
+	}
+	topGemma := &mockProvider{
+		name:        "openrouter:google/gemma-4-31b-it:free",
+		rawResponse: `{"selected":[1]}`,
+		response: &ai.Response{
+			Danish: "Gemma", Ukrainian: "Джемма", TLDR: "TLDR", AudienceScore: 8,
+		},
+	}
+	cheapLite := &mockProvider{
+		name:        "gemini:gemini-3.5-flash-lite",
+		rawResponse: `{"selected":[2]}`,
+		response: &ai.Response{
+			Danish: "Lite", Ukrainian: "Лайт", TLDR: "TLDR", AudienceScore: 7,
+		},
+	}
+	cheapGroq := &mockProvider{
+		name:        "groq",
+		rawResponse: `{"selected":[3]}`,
+		response: &ai.Response{
+			Danish: "Groq", Ukrainian: "Грок", TLDR: "TLDR", AudienceScore: 6,
+		},
+	}
+
+	mgr := ai.NewManager(m, 5, topHelium, topGemma, cheapLite, cheapGroq)
+	defer mgr.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	// 1. Routine call (triage) must use cheapLite first and NOT touch topHelium or topGemma.
+	raw, err := mgr.GenerateRoutine(ctx, "sys", "user")
+	if err != nil {
+		t.Fatalf("GenerateRoutine() error = %v", err)
+	}
+	if raw != `{"selected":[2]}` {
+		t.Fatalf("expected cheapLite response, got %q", raw)
+	}
+	if topHelium.calls != 0 || topGemma.calls != 0 {
+		t.Fatalf("routine task must not touch top models; calls: helium=%d gemma=%d", topHelium.calls, topGemma.calls)
+	}
+	if cheapLite.calls != 1 {
+		t.Fatalf("expected cheapLite to handle routine task once, got %d", cheapLite.calls)
+	}
+
+	// 2. Translation call must still go strictly Best -> Worst (topHelium first).
+	resp, err := mgr.Generate(ctx, "Title", "Body", "sys", "user")
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if resp.Danish != "Helium" || topHelium.calls != 1 {
+		t.Fatalf("expected translation to use topHelium first, got %q (calls=%d)", resp.Danish, topHelium.calls)
+	}
+
+	// 3. If ALL routine models fail, GenerateRoutine still falls back to topHelium instead of failing.
+	cheapLite.err = errors.New("429 RESOURCE_EXHAUSTED")
+	cheapGroq.err = errors.New("429 RESOURCE_EXHAUSTED")
+	rawFallback, err := mgr.GenerateRoutine(ctx, "sys", "user")
+	if err != nil {
+		t.Fatalf("GenerateRoutine() fallback error = %v", err)
+	}
+	if rawFallback != `{"selected":[0]}` {
+		t.Fatalf("expected fallback to topHelium when all routine models fail, got %q", rawFallback)
+	}
+}
+
+func TestManager_SeparateGeminiModelSlots_IndependentCooldownAndFallback(t *testing.T) {
+	t.Setenv("AI_REQUEST_DELAY_SECONDS", "0")
+	m := metrics.New()
+
+	helium := &mockProvider{
+		name: "gemini:gemini-helium",
+		err:  errors.New("429 RESOURCE_EXHAUSTED quota exceeded"),
+	}
+	flash38 := &mockProvider{
+		name: "gemini:gemini-3.8-flash",
+		err:  errors.New("429 RESOURCE_EXHAUSTED quota exceeded"),
+	}
+	flashLite := &mockProvider{
+		name: "gemini:gemini-3.5-flash-lite",
+		response: &ai.Response{
+			Danish: "Lite Backup", Ukrainian: "Лайт Бекап", TLDR: "TLDR", AudienceScore: 8,
+		},
+	}
+
+	mgr := ai.NewManager(m, 5, helium, flash38, flashLite)
+	defer mgr.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	// Call 1: helium and flash38 exhaust -> flashLite handles translation cleanly.
+	r1, err := mgr.Generate(ctx, "T1", "C1", "sys", "user")
+	if err != nil || r1.Danish != "Lite Backup" {
+		t.Fatalf("Call 1 expected Lite Backup, got resp=%+v err=%v", r1, err)
+	}
+
+	// Call 2: helium and flash38 are on cooldown, flashLite is NOT cooled down and serves immediately.
+	r2, err := mgr.Generate(ctx, "T2", "C2", "sys", "user")
+	if err != nil || r2.Danish != "Lite Backup" {
+		t.Fatalf("Call 2 expected Lite Backup, got resp=%+v err=%v", r2, err)
+	}
+	if helium.calls != 1 || flash38.calls != 1 {
+		t.Fatalf("expected exhausted models to stay on cooldown (1 call each), got helium=%d flash38=%d", helium.calls, flash38.calls)
+	}
+	if flashLite.calls != 2 {
+		t.Fatalf("expected flashLite to serve both calls independently, got %d", flashLite.calls)
+	}
+}

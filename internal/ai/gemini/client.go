@@ -17,22 +17,17 @@ import (
 // never stalls the entire GitHub Actions job.
 const perAttemptTimeout = 20 * time.Second
 
-// Client wraps the Gemini unified genai SDK clients with API key rotation and model fallback.
+// Client wraps the Gemini unified genai SDK clients with API key rotation and optional model fallback.
 type Client struct {
 	clients        []*genai.Client
 	modelName      string
 	fallbackModels []string
+	singleModel    bool
 	keyIdx         int
 }
 
-// NewClient creates a new Gemini client using google.golang.org/genai.
-func NewClient(apiKeys []string, modelName string) (*Client, error) {
+func newGenAIClients(apiKeys []string) ([]*genai.Client, error) {
 	ctx := context.Background()
-
-	if modelName == "" {
-		modelName = config.DefaultGeminiModel
-	}
-
 	var clients []*genai.Client
 
 	for _, key := range apiKeys {
@@ -54,10 +49,23 @@ func NewClient(apiKeys []string, modelName string) (*Client, error) {
 	if len(clients) == 0 {
 		return nil, fmt.Errorf("no valid gemini api keys provided")
 	}
+	return clients, nil
+}
+
+// NewClient creates a Gemini client for legacy bare "gemini" config with built-in fallback models.
+func NewClient(apiKeys []string, modelName string) (*Client, error) {
+	if modelName == "" {
+		modelName = config.DefaultGeminiModel
+	}
+
+	clients, err := newGenAIClients(apiKeys)
+	if err != nil {
+		return nil, err
+	}
 
 	var fallbacks []string
-	// gemini-2.5-flash is deprecated; use official Gemini 4 Helium + stable 3.5/3.1 Flash-Lite fallbacks.
-	for _, fb := range []string{"gemini-helium", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"} {
+	// gemini-2.5-flash is deprecated; use official Gemini 4 Helium + 3.8 Flash + stable 3.5/3.1 Flash-Lite fallbacks.
+	for _, fb := range []string{"gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"} {
 		if !strings.EqualFold(fb, modelName) {
 			fallbacks = append(fallbacks, fb)
 		}
@@ -70,7 +78,30 @@ func NewClient(apiKeys []string, modelName string) (*Client, error) {
 	}, nil
 }
 
+// NewSingleModelClient creates a Gemini client pinned to a single model (still rotating across all API keys),
+// with its own provider name ("gemini:<model>"), quota counter, and cooldown inside ai.Manager.
+func NewSingleModelClient(apiKeys []string, modelName string) (*Client, error) {
+	modelName = strings.TrimSpace(modelName)
+	if modelName == "" {
+		modelName = config.DefaultGeminiModel
+	}
+
+	clients, err := newGenAIClients(apiKeys)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Client{
+		clients:     clients,
+		modelName:   modelName,
+		singleModel: true,
+	}, nil
+}
+
 func (c *Client) Name() string {
+	if c.singleModel && c.modelName != "" {
+		return "gemini:" + c.modelName
+	}
 	if c.modelName != "" && c.modelName != config.DefaultGeminiModel {
 		return "gemini:" + c.modelName
 	}
@@ -117,11 +148,39 @@ func isThinkingConfigUnsupported(err error) bool {
 		strings.Contains(lower, "thinking")
 }
 
+func (c *Client) classifyFinalFailure(hadQuota, hadNotFound bool, lastErr error) error {
+	if hadNotFound && !hadQuota {
+		return &ai.ProviderError{
+			Provider:   c.Name(),
+			Kind:       ai.ErrorKindPermanent,
+			RetryAfter: 5 * time.Minute,
+			Err:        fmt.Errorf("gemini model %s unavailable (404): %w", c.modelName, lastErr),
+		}
+	}
+	if hadQuota {
+		return ai.NewRateLimitedError(
+			c.Name(),
+			fmt.Errorf("gemini model %s quota exhausted across %d key(s): %w", c.modelName, len(c.clients), lastErr),
+			5*time.Minute,
+		)
+	}
+	return ai.NewRateLimitedError(
+		c.Name(),
+		fmt.Errorf("gemini model %s temporarily overloaded/timed out across keys: %w", c.modelName, lastErr),
+		45*time.Second,
+	)
+}
+
 func (c *Client) Generate(ctx context.Context, title, content, systemPrompt, userPrompt string) (*ai.Response, error) {
 	logger.Debug("🔄 Gemini Generate", "title", title, "content_length", len(content), "model", c.modelName)
 
 	modelsToTry := append([]string{c.modelName}, c.fallbackModels...)
 	attempts := len(c.clients)
+	var (
+		hadQuota    bool
+		hadNotFound bool
+		lastErr     error
+	)
 
 	for modelIdx, activeModel := range modelsToTry {
 		isLastModel := modelIdx == len(modelsToTry)-1
@@ -177,39 +236,41 @@ func (c *Client) Generate(ctx context.Context, title, content, systemPrompt, use
 				return &data, nil
 			}
 
+			lastErr = err
 			logger.Error("❌ Gemini API Error", "title", title, "model", activeModel, "key_idx", c.keyIdx, "error", err)
 
 			// If Google's model cluster is globally overloaded (503 / timeout), rotating keys on the same model
-			// wastes time — jump to the next fallback model. On the last fallback model, try one extra key
-			// before putting the entire Gemini provider on a 5m cooldown.
+			// wastes time — jump to the next fallback model. On the last model, try one extra key before returning.
 			if isTransient503OrOverload(err) {
 				c.keyIdx = (c.keyIdx + 1) % len(c.clients)
-				// Brief 2s pause lets 1-2s Google demand spikes clear before hitting the fallback model
+				// Brief 2s pause lets 1-2s Google demand spikes clear before hitting the next key/model
 				select {
 				case <-time.After(2 * time.Second):
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				}
 				if isLastModel && i == 0 && attempts > 1 {
-					logger.Warn("Gemini last fallback model hit transient 503/504; trying next key once before cooldown.",
+					logger.Warn("Gemini model hit transient 503/504; trying next key once before cooldown.",
 						"model", activeModel,
 						"next_key_idx", c.keyIdx)
 					continue
 				}
-				logger.Warn("Gemini model cluster overloaded/timed out (503). Switching to fallback Gemini model.",
+				logger.Warn("Gemini model cluster overloaded/timed out (503/504). Switching to next model.",
 					"failed_model", activeModel,
 					"next_key_idx", c.keyIdx)
 				break
 			}
 
 			if isQuotaOrRateLimit(err) {
+				hadQuota = true
 				c.keyIdx = (c.keyIdx + 1) % len(c.clients)
 				logger.Warn("Gemini quota/rate limit hit. Switching key.", "model", activeModel, "next_key_idx", c.keyIdx)
 				continue
 			}
 
-			// If a fallback model is not found (404), move to the next fallback model
+			// If a model is not found (404), stop retrying keys for this model
 			if strings.Contains(strings.ToLower(err.Error()), "404") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+				hadNotFound = true
 				break
 			}
 
@@ -217,13 +278,18 @@ func (c *Client) Generate(ctx context.Context, title, content, systemPrompt, use
 		}
 	}
 
-	return nil, ai.NewRateLimitedError(c.Name(), fmt.Errorf("all gemini keys and fallback models exhausted due to rate limits/errors"), 45*time.Second)
+	return nil, c.classifyFinalFailure(hadQuota, hadNotFound, lastErr)
 }
 
-// GenerateRaw returns raw text output for lightweight triage without enforcing JSON schema.
+// GenerateRaw returns raw text output for lightweight triage or editorial generation without enforcing JSON schema.
 func (c *Client) GenerateRaw(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
 	modelsToTry := append([]string{c.modelName}, c.fallbackModels...)
 	attempts := len(c.clients)
+	var (
+		hadQuota    bool
+		hadNotFound bool
+		lastErr     error
+	)
 
 	for modelIdx, activeModel := range modelsToTry {
 		isLastModel := modelIdx == len(modelsToTry)-1
@@ -265,6 +331,7 @@ func (c *Client) GenerateRaw(ctx context.Context, systemPrompt, userPrompt strin
 				return resp.Text(), nil
 			}
 
+			lastErr = err
 			if isTransient503OrOverload(err) {
 				c.keyIdx = (c.keyIdx + 1) % len(c.clients)
 				if isLastModel && i == 0 && attempts > 1 {
@@ -274,11 +341,13 @@ func (c *Client) GenerateRaw(ctx context.Context, systemPrompt, userPrompt strin
 			}
 
 			if isQuotaOrRateLimit(err) {
+				hadQuota = true
 				c.keyIdx = (c.keyIdx + 1) % len(c.clients)
 				continue
 			}
 
 			if strings.Contains(strings.ToLower(err.Error()), "404") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+				hadNotFound = true
 				break
 			}
 
@@ -286,5 +355,5 @@ func (c *Client) GenerateRaw(ctx context.Context, systemPrompt, userPrompt strin
 		}
 	}
 
-	return "", ai.NewRateLimitedError(c.Name(), fmt.Errorf("all gemini keys and fallback models exhausted due to rate limits/errors"), 5*time.Minute)
+	return "", c.classifyFinalFailure(hadQuota, hadNotFound, lastErr)
 }

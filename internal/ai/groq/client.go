@@ -349,7 +349,9 @@ func (c *Client) GenerateRaw(ctx context.Context, systemPrompt, userPrompt strin
 	}
 	maxTokens := 0
 	if !c.isOpenRouter() {
-		maxTokens = 512
+		// 2048 covers both short triage JSON and full Sunday Digest / Monthly Calendar texts
+		// without truncation while remaining well under Groq's 8000 TPM budget.
+		maxTokens = 2048
 	}
 
 	var lastErr error

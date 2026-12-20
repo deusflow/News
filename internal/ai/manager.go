@@ -32,6 +32,7 @@ type aiJob struct {
 	systemPrompt string
 	userPrompt   string
 	rawMode      bool
+	routineMode  bool
 	validate     ResponseValidator
 	result       chan aiResult
 }
@@ -138,6 +139,17 @@ func isExhaustionError(err error) bool {
 	if err == nil {
 		return false
 	}
+	if perr, ok := AsProviderError(err); ok {
+		if perr.Kind == ErrorKindPermanent {
+			return true
+		}
+		if perr.Kind == ErrorKindRateLimited && perr.RetryAfter > 0 && perr.RetryAfter < 5*time.Minute {
+			return false
+		}
+		if perr.Kind == ErrorKindRateLimited && perr.RetryAfter >= 5*time.Minute {
+			return true
+		}
+	}
 	lower := strings.ToLower(err.Error())
 	if strings.Contains(lower, "exhausted") ||
 		strings.Contains(lower, "quota") ||
@@ -154,10 +166,42 @@ func isExhaustionError(err error) bool {
 		// Short TPM windows include a Retry-After duration; wait/cooldown cleanly instead of 5m ban.
 		return extractRetryAfterSeconds(err) <= 0
 	}
-	if perr, ok := AsProviderError(err); ok && perr.Kind == ErrorKindRateLimited && perr.RetryAfter >= 5*time.Minute {
+	return false
+}
+
+// isRoutineProvider identifies fast/cheap providers that should handle routine work
+// (such as headline triage) before touching top translation models like gemini-helium,
+// gemini-3.8-flash, or gemma-4-31b.
+func isRoutineProvider(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if strings.Contains(lower, "flash-lite") {
+		return true
+	}
+	if strings.HasPrefix(lower, "groq") || strings.HasPrefix(lower, "cerebras") {
+		return true
+	}
+	if lower == "openrouter" || strings.Contains(lower, "openrouter/free") || strings.Contains(lower, "nemotron") {
 		return true
 	}
 	return false
+}
+
+// orderedProviders returns providers in configured Best->Worst order for translation/editorial work,
+// or Routine-First -> Top-Fallback order for routine tasks like headline triage.
+func (m *Manager) orderedProviders(routine bool) []Provider {
+	if !routine || len(m.providers) <= 1 {
+		return m.providers
+	}
+	routineTier := make([]Provider, 0, len(m.providers))
+	topTier := make([]Provider, 0, len(m.providers))
+	for _, p := range m.providers {
+		if isRoutineProvider(p.Name()) {
+			routineTier = append(routineTier, p)
+		} else {
+			topTier = append(topTier, p)
+		}
+	}
+	return append(routineTier, topTier...)
 }
 
 func (m *Manager) providerLimitReached(providerName string) bool {
@@ -257,7 +301,7 @@ func (m *Manager) worker(ctx context.Context) {
 			var err error
 
 			if job.rawMode {
-				rawText, err = m.executeRawWithFallback(jobCtx, job.systemPrompt, job.userPrompt)
+				rawText, err = m.executeRawWithFallback(jobCtx, job.systemPrompt, job.userPrompt, job.routineMode)
 			} else {
 				resp, err = m.executeWithFallback(jobCtx, job.title, job.content, job.systemPrompt, job.userPrompt, job.validate)
 			}
@@ -272,7 +316,8 @@ func (m *Manager) worker(ctx context.Context) {
 			if err == nil {
 				logger.Info("AI request done",
 					"duration_sec", fmt.Sprintf("%.1f", time.Since(start).Seconds()),
-					"raw_mode", job.rawMode)
+					"raw_mode", job.rawMode,
+					"routine_mode", job.routineMode)
 			}
 
 			job.result <- aiResult{resp: resp, rawText: rawText, err: err}
@@ -395,12 +440,15 @@ func (m *Manager) executeWithFallback(ctx context.Context, title, content, syste
 }
 
 // executeRawWithFallback tries each provider in turn for a raw text response.
-func (m *Manager) executeRawWithFallback(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+// When routine is true (e.g. headline triage), cheap/fast models are tried first so top translation
+// models keep their quota for actual news translation and editorial writing.
+func (m *Manager) executeRawWithFallback(ctx context.Context, systemPrompt, userPrompt string, routine bool) (string, error) {
 	var lastErr error
+	providers := m.orderedProviders(routine)
 
-	for _, provider := range m.providers {
+	for _, provider := range providers {
 		if m.isCooldown(provider.Name()) {
-			logger.Info("AI provider on cooldown, skipping", "provider", provider.Name())
+			logger.Info("AI provider on cooldown, skipping", "provider", provider.Name(), "routine", routine)
 			continue
 		}
 
@@ -415,12 +463,12 @@ func (m *Manager) executeRawWithFallback(ctx context.Context, systemPrompt, user
 		}
 
 		m.recordProviderCall(provider.Name())
-		logger.Debug("AI Request Raw", "provider", provider.Name())
+		logger.Info("trying AI provider (raw)", "provider", provider.Name(), "routine", routine)
 
 		rawText, err := provider.GenerateRaw(ctx, systemPrompt, userPrompt)
 		m.lastCallByProvider[provider.Name()] = time.Now()
 		if err != nil {
-			logger.Error("Provider Raw failed", "provider", provider.Name(), "error", err)
+			logger.Error("Provider Raw failed", "provider", provider.Name(), "routine", routine, "error", err)
 
 			if isExhaustionError(err) {
 				m.markCooldown(provider.Name(), 5*time.Minute)
@@ -455,6 +503,7 @@ func (m *Manager) executeRawWithFallback(ctx context.Context, systemPrompt, user
 				rawText2, retryErr := provider.GenerateRaw(ctx, systemPrompt, userPrompt)
 				m.lastCallByProvider[provider.Name()] = time.Now()
 				if retryErr == nil {
+					logger.Info("AI raw success after rate-limit wait", "provider", provider.Name(), "routine", routine)
 					return rawText2, nil
 				}
 				m.markCooldown(provider.Name(), 5*time.Minute)
@@ -466,6 +515,7 @@ func (m *Manager) executeRawWithFallback(ctx context.Context, systemPrompt, user
 			continue
 		}
 
+		logger.Info("AI raw success", "provider", provider.Name(), "routine", routine, "provider_request_count", m.providerRequestCount[provider.Name()])
 		return rawText, nil
 	}
 
@@ -505,7 +555,8 @@ func (m *Manager) GenerateValidated(ctx context.Context, title, content, systemP
 	}
 }
 
-// GenerateRaw requests a pure string response from the AI.
+// GenerateRaw requests a pure string response from the AI in Best->Worst provider order
+// (used for editorial writing such as Sunday Digest and Monthly Calendar).
 func (m *Manager) GenerateRaw(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
 	resultCh := make(chan aiResult, 1)
 
@@ -514,6 +565,31 @@ func (m *Manager) GenerateRaw(ctx context.Context, systemPrompt, userPrompt stri
 		systemPrompt: systemPrompt,
 		userPrompt:   userPrompt,
 		rawMode:      true,
+		routineMode:  false,
+		result:       resultCh,
+	}
+
+	select {
+	case m.jobQueue <- job:
+		res := <-resultCh
+		return res.rawText, res.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// GenerateRoutine requests a pure string response for routine lightweight work (headline triage),
+// trying fast/cheap models first and only falling back to top translation models if all routine
+// models are unavailable.
+func (m *Manager) GenerateRoutine(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+	resultCh := make(chan aiResult, 1)
+
+	job := aiJob{
+		ctx:          ctx,
+		systemPrompt: systemPrompt,
+		userPrompt:   userPrompt,
+		rawMode:      true,
+		routineMode:  true,
 		result:       resultCh,
 	}
 

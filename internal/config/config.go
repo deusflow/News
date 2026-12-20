@@ -12,7 +12,7 @@ import (
 
 const (
 	// DefaultGeminiModel is the standard primary model for news analysis and translation
-	DefaultGeminiModel = "gemini-3.8-flash"
+	DefaultGeminiModel = "gemini-helium"
 	// DefaultGroqModel is the standard primary model on GroqCloud
 	DefaultGroqModel = "openai/gpt-oss-120b"
 	// DefaultOpenRouterModel is the default free auto-router on OpenRouter

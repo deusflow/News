@@ -41,6 +41,29 @@ func TestNormalizeProviders(t *testing.T) {
 			input:    []string{"gemini", "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter"},
 			expected: []string{"gemini", "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter"},
 		},
+		{
+			name: "separate gemini model slots preserved in best-to-worst priority order",
+			input: []string{
+				"gemini:gemini-helium",
+				"gemini:gemini-3.8-flash",
+				"openrouter:google/gemma-4-31b-it:free",
+				"gemini:gemini-3.5-flash-lite",
+				"gemini:gemini-3.1-flash-lite",
+				"groq",
+				"openrouter:nvidia/nemotron-3-ultra-550b-a55b:free",
+				"openrouter",
+			},
+			expected: []string{
+				"gemini:gemini-helium",
+				"gemini:gemini-3.8-flash",
+				"openrouter:google/gemma-4-31b-it:free",
+				"gemini:gemini-3.5-flash-lite",
+				"gemini:gemini-3.1-flash-lite",
+				"groq",
+				"openrouter:nvidia/nemotron-3-ultra-550b-a55b:free",
+				"openrouter",
+			},
+		},
 
 	}
 

@@ -62,7 +62,15 @@ func runTriage(ctx context.Context, rejected []triageHeadline, provider ai.Provi
 
 	userPrompt := sb.String()
 
-	rawJSON, err := provider.GenerateRaw(ctx, triageSystemPrompt, userPrompt)
+	var (
+		rawJSON string
+		err     error
+	)
+	if rp, ok := provider.(ai.RoutineProvider); ok {
+		rawJSON, err = rp.GenerateRoutine(ctx, triageSystemPrompt, userPrompt)
+	} else {
+		rawJSON, err = provider.GenerateRaw(ctx, triageSystemPrompt, userPrompt)
+	}
 	if err != nil {
 		logger.Warn("AI triage failed, skipping rescue", "error", err)
 		return nil

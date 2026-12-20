@@ -130,6 +130,15 @@ type ValidatingProvider interface {
 	GenerateValidated(ctx context.Context, title, content, systemPrompt, userPrompt string, validate ResponseValidator) (*Response, error)
 }
 
+// RoutineProvider is an optional extension implemented by Manager for lightweight routine tasks
+// (such as headline triage). It prioritizes fast/cheap models first so top translation models
+// preserve their quota for actual news translation and editorial writing, falling back to top
+// models only when all routine providers are unavailable.
+type RoutineProvider interface {
+	Provider
+	GenerateRoutine(ctx context.Context, systemPrompt, userPrompt string) (string, error)
+}
+
 // ErrorKind classifies provider failures for resilient fallback decisions.
 type ErrorKind string
 

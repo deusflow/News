@@ -23,17 +23,24 @@ func initAIProviders(cfg *config.Config) []ai.Provider {
 		switch base {
 		case "gemini":
 			keys := []string{cfg.AI.GeminiAPIKey, cfg.AI.GeminiAPIKey2, cfg.AI.GeminiAPIKey3}
-			model := cfg.AI.GeminiModel
+			var (
+				client *gemini.Client
+				err    error
+				model  string
+			)
 			if hasModel && customModel != "" {
 				model = customModel
+				client, err = gemini.NewSingleModelClient(keys, model)
+			} else {
+				model = cfg.AI.GeminiModel
+				client, err = gemini.NewClient(keys, model)
 			}
-			client, err := gemini.NewClient(keys, model)
 			if err != nil {
-				logger.Error("Failed to init Gemini", "error", err)
+				logger.Error("Failed to init Gemini", "model", model, "error", err)
 				continue
 			}
 			aiProviders = append(aiProviders, client)
-			logger.Info("AI Provider added", "name", "gemini", "model", model)
+			logger.Info("AI Provider added", "name", client.Name(), "model", model)
 
 		case "gemini-flash-lite":
 			keys := []string{cfg.AI.GeminiAPIKey, cfg.AI.GeminiAPIKey2, cfg.AI.GeminiAPIKey3}
@@ -45,13 +52,13 @@ func initAIProviders(cfg *config.Config) []ai.Provider {
 				logger.Warn("Gemini Flash Lite model is not specified, skipping (set GEMINI_FLASH_LITE_MODEL or use gemini-flash-lite:<model>)")
 				continue
 			}
-			client, err := gemini.NewClient(keys, model)
+			client, err := gemini.NewSingleModelClient(keys, model)
 			if err != nil {
 				logger.Error("Failed to init Gemini Flash Lite", "error", err)
 				continue
 			}
 			aiProviders = append(aiProviders, client)
-			logger.Info("AI Provider added", "name", "gemini-flash-lite", "model", model)
+			logger.Info("AI Provider added", "name", client.Name(), "model", model)
 
 		case "groq":
 			groqKeys := []string{cfg.AI.GroqAPIKey, cfg.AI.GroqAPIKey2, cfg.AI.GroqAPIKey3}
