@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -28,6 +29,39 @@ type Response struct {
 	IsExclusive     bool     `json:"is_exclusive"`
 	IsLongread      bool     `json:"is_longread"`
 	AudienceScore   int      `json:"audience_score"`
+}
+
+// UnmarshalJSON tolerates LLMs returning story_cluster_key as either a hyphenated string
+// or a JSON array of keywords (e.g. ["denmark", "school", "reform"]).
+func (r *Response) UnmarshalJSON(data []byte) error {
+	type responseAlias Response
+	aux := struct {
+		*responseAlias
+		RawStoryClusterKey json.RawMessage `json:"story_cluster_key"`
+	}{
+		responseAlias: (*responseAlias)(r),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if len(aux.RawStoryClusterKey) > 0 && string(aux.RawStoryClusterKey) != "null" {
+		var s string
+		if err := json.Unmarshal(aux.RawStoryClusterKey, &s); err == nil {
+			r.StoryClusterKey = s
+		} else {
+			var arr []string
+			if err := json.Unmarshal(aux.RawStoryClusterKey, &arr); err == nil {
+				cleaned := make([]string, 0, len(arr))
+				for _, part := range arr {
+					if p := strings.TrimSpace(part); p != "" {
+						cleaned = append(cleaned, p)
+					}
+				}
+				r.StoryClusterKey = strings.Join(cleaned, "-")
+			}
+		}
+	}
+	return nil
 }
 
 // validMoods — whitelist допустимых значений mood.

@@ -51,10 +51,10 @@ func main() {
 		return
 	}
 
-	// Night Quiet Hours Gating: do not publish regular scheduled news between 22:30 and 07:30 Copenhagen time.
+	// Night Quiet Hours Gating: do not publish regular scheduled news between 23:00 and 07:00 Copenhagen time.
 	// Delayed GitHub Actions runner jobs starting at 01:00 or 02:00 AM will gracefully exit without waking subscribers.
 	if botMode != "breaking" && os.Getenv("DRY_RUN") != "true" && app.IsCopenhagenQuietHours(time.Now()) {
-		logger.Info("🌙 Quiet hours in Copenhagen (22:30 - 07:30). Skipping Telegram channel publication.",
+		logger.Info("🌙 Quiet hours in Copenhagen (23:00 - 07:00). Skipping Telegram channel publication.",
 			"action", "skipping run")
 		return
 	}

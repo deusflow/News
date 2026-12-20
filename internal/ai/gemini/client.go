@@ -56,9 +56,8 @@ func NewClient(apiKeys []string, modelName string) (*Client, error) {
 	}
 
 	var fallbacks []string
-	// Use stable GA gemini-2.5-flash + fast gemini-3.5-flash-lite as fallbacks
-	// (gemini-3.6-flash consistently timed out with 504 DEADLINE_EXCEEDED in production).
-	for _, fb := range []string{"gemini-2.5-flash", "gemini-3.5-flash-lite"} {
+	// gemini-2.5-flash is deprecated; use official Gemini 4 Helium + stable 3.5/3.1 Flash-Lite fallbacks.
+	for _, fb := range []string{"gemini-helium", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"} {
 		if !strings.EqualFold(fb, modelName) {
 			fallbacks = append(fallbacks, fb)
 		}
@@ -135,10 +134,10 @@ func (c *Client) Generate(ctx context.Context, title, content, systemPrompt, use
 			cfg := &genai.GenerateContentConfig{
 				Temperature:      genai.Ptr[float32](0.3),
 				ResponseMIMEType: "application/json",
-				// Keep thinking level low on Gemini 3.x thinking models so news translation finishes
-				// in a few seconds instead of burning 15-25s on deep reasoning and hitting 504 DEADLINE_EXCEEDED.
+				// Keep thinking level minimal on Gemini 3.x/4 thinking models so news translation finishes
+				// in a few seconds instead of burning 20s on reasoning and hitting 504 DEADLINE_EXCEEDED.
 				ThinkingConfig: &genai.ThinkingConfig{
-					ThinkingLevel: genai.ThinkingLevelLow,
+					ThinkingLevel: genai.ThinkingLevelMinimal,
 				},
 			}
 			if strings.TrimSpace(systemPrompt) != "" {

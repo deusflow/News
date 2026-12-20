@@ -55,10 +55,10 @@ USER INPUT:
 - ANTI-STUB & ANTI-PAYWALL: If CONTENT is a paywalled teaser or lacks concrete facts to tell a full story, set "audience_score": 1 and "concrete_anchor": "insufficient_substance". NEVER write meta-excuses ("деталі невідомі", "не повідомляється", "ikke oplyst").
 
 ━━━ 2. AUDIENCE RELEVANCE & STORY SELECTION ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-- FOCUS (70%%+): Denmark domestic life, laws, visas, særloven, taxes, work/unions, schools (folkeskole/gymnasium), family/børnepenge, housing, transport, consumer/tech, national crises.
+- FOCUS (70%%+): Denmark domestic life, laws, visas, særloven, taxes, work/unions, schools (folkeskole/erhvervsskole/EUD/EUX/gymnasium), kindergartens (børnehave/vuggestue/daginstitution/SFO), family/børnepenge, housing, transport, consumer/tech, and warm/fun/positive Danish life & culture stories.
 - ALLOWED FOREIGN: EU-level decisions (incl. Ukraine/Moldova) or US/global policy directly affecting Denmark or Ukraine.
-- REJECT ("audience_score": 1-2): foreign local crimes/shootings (e.g. Kraków, US), foreign domestic party squabbles (Bulgaria/Sweden), church hymnbooks, celebrity gossip, routine sports, stubs.
-- BOOST (8-12): 11-12 visas/særloven/MitID/Skat; 9-10 laws, taxes, schools, børnepenge, cybersecurity/scams; 7-8 labor market, transport, healthcare, major war/EU updates.
+- REJECT ("audience_score": 1-2, "concrete_anchor": "insufficient_substance"): interactive live Q&A widgets ("Spørg ...", "Stil spørgsmål til..."), foreign local crimes/shootings (e.g. Kraków, US), foreign domestic party squabbles (Bulgaria/Sweden), church hymnbooks, celebrity gossip, routine sports, stubs.
+- BOOST (8-12): 11-12 visas/særloven/MitID/Skat; 9-10 laws, taxes, schools/erhvervsskole/kindergartens/børnepenge, cybersecurity/scams; 8-9 warm, joyful, funny, or fascinating Danish stories people love sharing (e.g. fighter jets in Christmas-tree formation, Danish games/movies, clever eco/city initiatives, free events, records, positive medical/tech breakthroughs); 7-8 labor market, transport, healthcare, major war/EU updates.
 - DEVELOPING STORIES: if an update adds NO concrete decision/number ("talks ongoing behind closed doors"), set "concrete_anchor": "insufficient_substance" and "audience_score": 2.
 
 ━━━ 3. CLEAR HUMAN STORYTELLING (420–480 CHARS, NO NUMBER SOUP) ━━━━━━━━

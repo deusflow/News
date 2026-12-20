@@ -87,7 +87,7 @@ func monitorEmptyRuns(stateStore StateStore, cfg *config.Config, m *metrics.Metr
 	}
 }
 
-// IsCopenhagenQuietHours checks if the current time in Europe/Copenhagen is during night hours (22:30 - 07:30).
+// IsCopenhagenQuietHours checks if the current time in Europe/Copenhagen is during night hours (23:00 - 07:00).
 // Regular news posts should never wake subscribers up in the middle of the night.
 // Can be overridden by setting ALLOW_NIGHT_PUBLISH=true.
 func IsCopenhagenQuietHours(t time.Time) bool {
@@ -100,8 +100,7 @@ func IsCopenhagenQuietHours(t time.Time) bool {
 	}
 	nowDK := t.In(loc)
 	hour := nowDK.Hour()
-	minute := nowDK.Minute()
 
-	// Quiet hours: 22:30 to 07:30 Copenhagen time
-	return (hour == 22 && minute >= 30) || (hour > 22) || (hour < 7) || (hour == 7 && minute < 30)
+	// Quiet hours: 23:00 to 07:00 Copenhagen time
+	return hour >= 23 || hour < 7
 }

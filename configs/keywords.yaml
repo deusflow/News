@@ -660,6 +660,77 @@ keywords:
   - word: "efterskole"
     category: "education"
     weight: 22
+  - word: "erhvervsskole"
+    category: "education"
+    weight: 25
+  - word: "erhvervsskoler"
+    category: "education"
+    weight: 25
+  - word: "erhvervsuddannelse"
+    category: "education"
+    weight: 25
+  - word: "eud"
+    category: "education"
+    weight: 22
+    whole_word: true
+  - word: "eux"
+    category: "education"
+    weight: 22
+    whole_word: true
+  - word: "fgu"
+    category: "education"
+    weight: 20
+    whole_word: true
+  - word: "friskole"
+    category: "education"
+    weight: 22
+  - word: "sfo"
+    category: "education"
+    weight: 22
+    whole_word: true
+  - word: "daginstitution"
+    category: "family"
+    weight: 24
+  - word: "dagpleje"
+    category: "family"
+    weight: 22
+  - word: "skoleelever"
+    category: "education"
+    weight: 22
+  - word: "lærling"
+    category: "education"
+    weight: 22
+  # Позитив, культура, интересная Дания
+  - word: "juletræ"
+    category: "lifestyle"
+    weight: 16
+  - word: "gratis adgang"
+    category: "lifestyle"
+    weight: 20
+  - word: "kulturtilbud"
+    category: "lifestyle"
+    weight: 16
+  - word: "festival"
+    category: "lifestyle"
+    weight: 14
+  - word: "verdensrekord"
+    category: "lifestyle"
+    weight: 18
+  - word: "hygge"
+    category: "lifestyle"
+    weight: 15
+  - word: "dansk spil"
+    category: "lifestyle"
+    weight: 18
+  - word: "opfindelse"
+    category: "tech"
+    weight: 18
+  - word: "forskere"
+    category: "society"
+    weight: 14
+  - word: "livskvalitet"
+    category: "society"
+    weight: 16
   - word: "uddannelse"
     category: "education"
     weight: 15

@@ -22,14 +22,19 @@ func TestCalculateImpactScore_PoliticsDominates(t *testing.T) {
 	}
 }
 
-func TestCalculateImpactScore_EntertainmentOnlyPenalty(t *testing.T) {
-	weights := map[string]int{
-		"lifestyle": 12,
-		"sport":     5,
+func TestCalculateImpactScore_SportOnlyPenaltyAndPositiveLifestyle(t *testing.T) {
+	sportOnly := map[string]int{
+		"sport": 12,
 	}
-	got := calculateImpactScore(weights)
-	if got >= 0 {
-		t.Fatalf("expected negative impact for entertainment-only content, got %d", got)
+	if got := calculateImpactScore(sportOnly); got >= 0 {
+		t.Fatalf("expected negative impact for sport-only content, got %d", got)
+	}
+
+	lifestyleStory := map[string]int{
+		"lifestyle": 12,
+	}
+	if got := calculateImpactScore(lifestyleStory); got <= 0 {
+		t.Fatalf("expected positive impact credit for Danish lifestyle/culture story, got %d", got)
 	}
 }
 

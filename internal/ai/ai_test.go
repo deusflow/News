@@ -2,6 +2,7 @@ package ai_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -553,5 +554,23 @@ func TestManager_GenerateValidated_FallsBackOnValidationError(t *testing.T) {
 	}
 	if p1.calls != 2 {
 		t.Fatalf("expected p1 to be reused (not put on cooldown), got p1.calls=%d", p1.calls)
+	}
+}
+
+func TestResponseUnmarshalJSON_StoryClusterKeyArrayAndString(t *testing.T) {
+	var r1 ai.Response
+	if err := json.Unmarshal([]byte(`{"danish":"d","ukrainian":"u","tldr":"t","story_cluster_key":["denmark","school","reform"]}`), &r1); err != nil {
+		t.Fatalf("array story_cluster_key unmarshal failed: %v", err)
+	}
+	if r1.StoryClusterKey != "denmark-school-reform" {
+		t.Errorf("got %q, want %q", r1.StoryClusterKey, "denmark-school-reform")
+	}
+
+	var r2 ai.Response
+	if err := json.Unmarshal([]byte(`{"danish":"d","ukrainian":"u","tldr":"t","story_cluster_key":"nyborg-ai-ban"}`), &r2); err != nil {
+		t.Fatalf("string story_cluster_key unmarshal failed: %v", err)
+	}
+	if r2.StoryClusterKey != "nyborg-ai-ban" {
+		t.Errorf("got %q, want %q", r2.StoryClusterKey, "nyborg-ai-ban")
 	}
 }

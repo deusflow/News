@@ -53,7 +53,7 @@ jobs:
       GROQ_MODEL: ${{ vars.GROQ_MODEL || 'openai/gpt-oss-120b' }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENROUTER_API_KEY_2: ${{ secrets.OPENROUTER_API_KEY_2 }}
-      AI_PROVIDERS: "gemini,groq,openrouter:nvidia/nemotron-3-ultra-550b-a55b:free,openrouter"
+      AI_PROVIDERS: "gemini,groq,openrouter:google/gemma-4-31b-it:free,openrouter:nvidia/nemotron-3-ultra-550b-a55b:free,openrouter"
 
       GO111MODULE: 'on'
 

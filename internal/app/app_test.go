@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -169,10 +170,16 @@ func TestIsCopenhagenQuietHours(t *testing.T) {
 		t.Errorf("expected 02:40 to be quiet hours")
 	}
 
-	// 07:15 Copenhagen time -> Quiet hours (true)
-	tEarlyMorning := time.Date(2026, 11, 12, 7, 15, 0, 0, loc)
+	// 06:45 Copenhagen time -> Quiet hours (true)
+	tEarlyMorning := time.Date(2026, 11, 12, 6, 45, 0, 0, loc)
 	if !IsCopenhagenQuietHours(tEarlyMorning) {
-		t.Errorf("expected 07:15 to be quiet hours")
+		t.Errorf("expected 06:45 to be quiet hours")
+	}
+
+	// 07:15 Copenhagen time -> Active hours (false, quiet hours end at 07:00)
+	tMorningStart := time.Date(2026, 11, 12, 7, 15, 0, 0, loc)
+	if IsCopenhagenQuietHours(tMorningStart) {
+		t.Errorf("expected 07:15 to NOT be quiet hours")
 	}
 
 	// 08:00 Copenhagen time -> Active hours (false)
@@ -424,5 +431,48 @@ func TestIsOverflowGemEligible(t *testing.T) {
 	duplicateCluster.StoryClusterKey = "nyborg-ai-socialsager-ban"
 	if isOverflowGemEligible(duplicateCluster, prior) {
 		t.Fatal("expected same-cluster story as #2 not to be sent to admin DM")
+	}
+}
+
+func TestPickAdminDMGem_PrioritizesPositiveAndSchoolStories(t *testing.T) {
+	prior := []validCandidate{
+		{news: news.News{Title: "First", StoryClusterKey: "cpr-cyberattack-denmark"}},
+	}
+	remaining := []validCandidate{
+		{
+			hash: "h_bond",
+			news: news.News{
+				Title:             "Milliarddyrt dansk James Bond-spil får en efterfølger",
+				Category:          string(news.CategoryLifestyle),
+				Mood:              "positive",
+				AudienceScore:     6,
+				ImpactScore:       55,
+				HasDenmarkContext: true,
+				StoryClusterKey:   "danish-james-bond-game-sequel",
+			},
+		},
+		{
+			hash: "h_heavy",
+			news: news.News{
+				Title:             "Heavy Policy Update",
+				Category:          string(news.CategoryPolitics),
+				Mood:              "neutral",
+				AudienceScore:     9,
+				ImpactScore:       88,
+				HasDenmarkContext: true,
+				StoryClusterKey:   "heavy-policy-update",
+			},
+		},
+	}
+
+	pick, label, ok := pickAdminDMGem(remaining, prior)
+	if !ok {
+		t.Fatal("expected admin DM pick to be found")
+	}
+	if pick.hash != "h_bond" {
+		t.Errorf("expected positive Danish story to be prioritized for admin DM, got %s", pick.hash)
+	}
+	if !strings.Contains(label, "Позитив") {
+		t.Errorf("expected positive label, got %q", label)
 	}
 }

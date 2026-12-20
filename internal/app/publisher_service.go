@@ -126,8 +126,8 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 	}
 
 	for i, n := range candidates {
-		if len(valid) >= publishLimit+2 {
-			break // Collect publishLimit (#1) + delayed slot (#2) + admin DM overflow gem (#3)
+		if len(valid) >= publishLimit+4 {
+			break // Collect publishLimit (#1) + delayed slot (#2) + remaining positive/school/hit gems for admin DM
 		}
 
 		// Apply category anti-fatigue penalty if repeating politics/war/crime
@@ -135,6 +135,17 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 			logger.Info("Applied category anti-fatigue penalty (-15)",
 				"candidate_title", n.Title,
 				"category", n.Category,
+				"adjusted_score", n.Score)
+		}
+
+		// Apply mood/topic balance boost so positive Danish stories & school/kindergarten/erhvervsskole
+		// updates can compete fairly against gloomy crime/politics headlines.
+		if ApplyPositiveAndSchoolBoost(&n, lastCategory) {
+			logger.Info("Applied positive/school balance boost (+15 impact, +25 score)",
+				"candidate_title", n.Title,
+				"category", n.Category,
+				"mood", n.Mood,
+				"adjusted_impact", n.ImpactScore,
 				"adjusted_score", n.Score)
 		}
 
@@ -304,9 +315,9 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 		return news.ComparePublishPriority(valid[i].news, valid[j].news)
 	})
 
-	// Night quiet hours guard: skip publication to public Telegram channel between 22:30 and 07:30 Copenhagen time.
+	// Night quiet hours guard: skip publication to public Telegram channel between 23:00 and 07:00 Copenhagen time.
 	if IsCopenhagenQuietHours(time.Now()) {
-		logger.Info("🌙 Copenhagen quiet hours (22:30 - 07:30) active: skipping publication to avoid disturbing subscribers at night")
+		logger.Info("🌙 Copenhagen quiet hours (23:00 - 07:00) active: skipping publication to avoid disturbing subscribers at night")
 		return
 	}
 
@@ -412,8 +423,9 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 		return
 	}
 
-	// Adaptive High-Impact Queue: If there's a 2nd candidate with ImpactScore >= 85
+	// Adaptive High-Impact Queue: If there's a 2nd candidate with ImpactScore >= 85 or AudienceScore >= 9
 	// that wasn't published in this run, enqueue it to delayed_posts with a 30m delay.
+	enqueuedSecond := false
 	if toPublish == 1 && len(valid) >= 2 {
 		secondCandidate := valid[1]
 		if (secondCandidate.news.ImpactScore >= 85 || secondCandidate.news.AudienceScore >= 9) && news.PassesAudienceRelevanceGate(secondCandidate.news) {
@@ -429,6 +441,7 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 				if err == nil {
 					err = cacheAdapter.EnqueueDelayedPost(secondCandidate.hash, secondCandidate.news.Title, secondCandidate.news.Link, string(newsBytes), 30*time.Minute)
 					if err == nil {
+						enqueuedSecond = true
 						logger.Info("🔥 High-Impact secondary news detected! Enqueued for delayed publication (+30m)",
 							"title", secondCandidate.news.Title,
 							"impact_score", secondCandidate.news.ImpactScore,
@@ -444,22 +457,36 @@ func sendBestNews(ctx context.Context, newsList []news.News, cfg *config.Config,
 			}
 		}
 
-		// Overflow Gem (#3): if a 3rd high-impact story also arrived in the same window
-		// and couldn't fit into #1 (published) or #2 (delayed queue), send a ready-to-forward
-		// formatted post directly to the admin's Telegram DM so the admin decides whether to post it.
-		if len(valid) >= 3 {
-			sendOverflowGemToAdmin(cfg, cacheAdapter, valid[2], valid[:2])
+		// Admin DM Review Pick: send at most 1 unpublished positive/fun/school/kindergarten/erhvervsskole
+		// story (or 3rd-place high-impact overflow hit) to the admin's Telegram DM so the admin can review
+		// and forward it to the channel in 2 taps.
+		dmStartIdx := 1
+		if enqueuedSecond {
+			dmStartIdx = 2
+		}
+		if len(valid) > dmStartIdx {
+			if pick, label, ok := pickAdminDMGem(valid[dmStartIdx:], valid[:dmStartIdx]); ok {
+				sendOverflowGemToAdmin(cfg, cacheAdapter, pick, label)
+			}
 		}
 	}
 }
 
-func isOverflowGemEligible(candidate news.News, prior []validCandidate) bool {
-	if candidate.ImpactScore < 85 && candidate.AudienceScore < 9 {
-		return false
-	}
+func isPositiveOrSchoolPick(candidate news.News) bool {
 	if !news.PassesAudienceRelevanceGate(candidate) {
 		return false
 	}
+	if strings.EqualFold(strings.TrimSpace(candidate.Mood), "positive") && candidate.AudienceScore >= 5 {
+		return true
+	}
+	cat := news.ValidateCategory(candidate.Category)
+	if (cat == news.CategoryEducation || cat == news.CategoryFamily || cat == news.CategoryLifestyle) && candidate.AudienceScore >= 7 {
+		return true
+	}
+	return false
+}
+
+func isDistinctFromPrior(candidate news.News, prior []validCandidate) bool {
 	for _, p := range prior {
 		if candidate.StoryClusterKey != "" && p.news.StoryClusterKey != "" {
 			if embedding.ClusterKeySimilarity(candidate.StoryClusterKey, p.news.StoryClusterKey) >= 0.5 {
@@ -470,12 +497,36 @@ func isOverflowGemEligible(candidate news.News, prior []validCandidate) bool {
 	return true
 }
 
-func sendOverflowGemToAdmin(cfg *config.Config, cacheAdapter CacheAdapter, candidate validCandidate, prior []validCandidate) {
+func isOverflowGemEligible(candidate news.News, prior []validCandidate) bool {
+	if candidate.ImpactScore < 85 && candidate.AudienceScore < 9 {
+		return false
+	}
+	if !news.PassesAudienceRelevanceGate(candidate) {
+		return false
+	}
+	return isDistinctFromPrior(candidate, prior)
+}
+
+// pickAdminDMGem selects at most 1 unpublished candidate for manual admin review in Telegram DM.
+// Priority 1: positive/warm/fun or school/kindergarten/erhvervsskole story that didn't win #1/#2.
+// Priority 2: high-impact overflow hit (ImpactScore >= 85 or AudienceScore >= 9).
+func pickAdminDMGem(remaining []validCandidate, prior []validCandidate) (validCandidate, string, bool) {
+	for _, c := range remaining {
+		if isPositiveOrSchoolPick(c.news) && isDistinctFromPrior(c.news, prior) {
+			return c, "☀️ Позитив / Школа на твій вибір", true
+		}
+	}
+	for _, c := range remaining {
+		if isOverflowGemEligible(c.news, prior) {
+			return c, "💎 Бонус-хіт №3", true
+		}
+	}
+	return validCandidate{}, "", false
+}
+
+func sendOverflowGemToAdmin(cfg *config.Config, cacheAdapter CacheAdapter, candidate validCandidate, label string) {
 	adminID := strings.TrimSpace(cfg.Telegram.AdminChatID)
 	if adminID == "" || adminID == strings.TrimSpace(cfg.Telegram.ChatID) || cfg.Telegram.Token == "" {
-		return
-	}
-	if !isOverflowGemEligible(candidate.news, prior) {
 		return
 	}
 
@@ -483,8 +534,8 @@ func sendOverflowGemToAdmin(cfg *config.Config, cacheAdapter CacheAdapter, candi
 	adminCfg.Telegram.ChatID = adminID
 
 	// Send a brief 1-line note first so the post message below stays 100% clean for 2-tap forwarding ("Hide sender name")
-	note := fmt.Sprintf("💎 Бонус-хіт №3 (оцінка %d/12, impact %d) — не вмістився у випуск та відложку.\nПерешліть повідомлення нижче у канал («Приховати ім'я відправника»), якщо хочете опублікувати:",
-		candidate.news.AudienceScore, candidate.news.ImpactScore)
+	note := fmt.Sprintf("%s (оцінка %d/12, mood: %s) — не вмістився у випуск.\nПерешли повідомлення нижче у канал («Приховати ім'я відправника»), якщо хочеш опублікувати:",
+		label, candidate.news.AudienceScore, candidate.news.Mood)
 	_ = telegram.SendAdminAlert(cfg.Telegram.Token, adminID, note)
 
 	var buttons [][]telegram.InlineButton
@@ -502,10 +553,30 @@ func sendOverflowGemToAdmin(cfg *config.Config, cacheAdapter CacheAdapter, candi
 
 	// Mark as handled in sent_news so the bot will never auto-post/duplicate a story handed over to admin decision
 	_ = cacheAdapter.MarkAsSentWithContent(candidate.hash, candidate.news.Title, candidate.news.Link, outText, candidate.news.Category, "ADMIN_DM")
-	logger.Info("💎 Sent 3rd-place overflow gem to admin DM for manual decision",
+	logger.Info("💎 Sent unpublished gem to admin DM for manual decision",
+		"label", label,
 		"title", candidate.news.Title,
+		"mood", candidate.news.Mood,
 		"audience_score", candidate.news.AudienceScore,
 		"impact_score", candidate.news.ImpactScore)
+}
+
+// ApplyPositiveAndSchoolBoost gives a fair lift to genuinely positive Danish stories and
+// school/kindergarten/erhvervsskole updates whenever the previous published post wasn't already
+// in a light/education/family category.
+func ApplyPositiveAndSchoolBoost(candidate *news.News, lastCategory news.Category) bool {
+	if lastCategory == news.CategoryEducation || lastCategory == news.CategoryFamily || lastCategory == news.CategoryLifestyle {
+		return false
+	}
+	cat := news.ValidateCategory(candidate.Category)
+	isPositive := strings.EqualFold(strings.TrimSpace(candidate.Mood), "positive") && candidate.AudienceScore >= 6
+	isSchoolOrFamily := (cat == news.CategoryEducation || cat == news.CategoryFamily) && candidate.AudienceScore >= 8
+	if isPositive || isSchoolOrFamily {
+		candidate.ImpactScore += 15
+		candidate.Score += 25
+		return true
+	}
+	return false
 }
 
 // processReadyDelayedPosts checks the delayed posts queue and sends any ready posts to Telegram.

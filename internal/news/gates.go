@@ -194,7 +194,9 @@ func hasDenmarkContext(categoryWeights map[string]int, matches []config.KeywordM
 			"regering", "regeringen", "statsminister",
 			"skatteministeriet", "justitsministeriet", "beskæftigelsesministeriet",
 			"undervisningsministeriet", "sundhedsministeriet", "udlændingestyrelsen",
-			"folkeskole", "folkeskolen", "højesteret", "landsret", "ghettoområde", "ghettolov",
+			"folkeskole", "folkeskolen", "erhvervsskole", "erhvervsskoler", "erhvervsuddannelse",
+			"friskole", "daginstitution", "dagpleje", "sfo",
+			"højesteret", "landsret", "ghettoområde", "ghettolov",
 			"kommune", "kommunen", "kommunerne", "region", "regioner",
 			"københavn", "nørrebro", "aarhus", "odense", "aalborg",
 			"rigspolitiet", "københavns politi":

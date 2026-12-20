@@ -48,12 +48,14 @@ func calculateImpactScore(categoryWeights map[string]int) int {
 	impact += categoryWeights["money"] / 2
 	impact += categoryWeights["housing"] / 2
 	impact += categoryWeights["health"] / 2
+	impact += categoryWeights["lifestyle"] / 2
 	impact += categoryWeights["transport"] / 3
 	impact += categoryWeights["local"] / 3
 
-	// Entertainment-only items get a small penalty when no public-impact signal exists.
+	// Pure sports-only items get a small penalty when no public-impact signal exists;
+	// engaging Danish lifestyle/culture stories are no longer penalized.
 	if impact == 0 {
-		light := categoryWeights["lifestyle"] + categoryWeights["sport"]
+		light := categoryWeights["sport"]
 		if light > 0 {
 			impact -= min(6, light/3)
 		}
@@ -122,7 +124,6 @@ func calculateEditorialSignals(categoryWeights map[string]int) (coreImpact int, 
 		coreImpact += incidentImpact / 4
 	}
 
-	softScore += categoryWeights["lifestyle"]
 	softScore += categoryWeights["sport"]
 
 	coreBoost := min(editorialBoostCoreCap, coreImpact/4)
@@ -269,8 +270,8 @@ func formatCategoryWeightsForLog(weights map[string]int) string {
 const (
 	scoreMoodUrgent   = 50 // Срочные новости — максимальный приоритет
 	scoreMoodShocking = 30 // Шокирующие новости — высокий приоритет
-	scoreMoodNegative = 20 // Негативные новости важнее позитивных (влияют на жизнь)
-	scoreMoodPositive = 10 // Позитивные новости — базовый приоритет
+	scoreMoodNegative = 20 // Негативные новости
+	scoreMoodPositive = 20 // Позитивные и тёплые новости наравне с негативными
 	// neutral = 0 — нейтральные не получают бонуса, но и не фильтруются
 	scoreFreshNews  = 10 // Бонус за свежесть: опубликована менее чем scoreFreshHours назад
 	scoreFreshHours = 4  // Порог "свежей" новости в часах

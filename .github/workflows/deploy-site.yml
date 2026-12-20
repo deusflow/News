@@ -55,9 +55,9 @@ jobs:
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          LATEST=$(curl -sf "${SUPABASE_URL}/rest/v1/news_archive?select=published_at&is_archived=eq.false&order=published_at.desc&limit=1" \
+          LATEST=$(curl -sf "${SUPABASE_URL}/rest/v1/news_archive?select=created_at&is_archived=eq.false&order=created_at.desc&limit=1" \
             -H "apikey: ${SUPABASE_SERVICE_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_SERVICE_KEY}" | jq -r '.[0].published_at // empty' || true)
+            -H "Authorization: Bearer ${SUPABASE_SERVICE_KEY}" | jq -r '.[0].created_at // empty' || true)
           if [ -z "$LATEST" ]; then
             echo "⚠️ Could not read latest post timestamp; proceeding with build."
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"

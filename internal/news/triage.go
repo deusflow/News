@@ -30,14 +30,14 @@ Your task: pick up to 3 headlines that would be MOST important or interesting fo
 
 Criteria for selection:
 - Direct impact on daily life in Denmark (laws, taxes, housing, transport, healthcare)
-- Schools, daycare, teenagers, and education in Denmark (folkeskole, gymnasium, family/børnepenge)
-- Labor market, jobs, worker rights, wages, and practical living/renting in Denmark
-- Major positive national developments (tax relief/skattelettelser, free public services, major student/family benefits, high job growth, large investments in welfare)
+- Schools, kindergartens, vocational schools, teenagers, and education in Denmark (folkeskole, erhvervsskole, EUD/EUX, gymnasium, børnehave, vuggestue, daginstitution, SFO, family/børnepenge)
+- Labor market, jobs, apprenticeships (lærling/læreplads), worker rights, wages, and practical living/renting in Denmark
+- Major positive national developments (tax relief/skattelettelser, free public services, major student/family benefits, high job growth, medical/tech breakthroughs)
 - Major national events with lasting consequences (political/legal crises, large-scale emergencies) — NOT routine isolated crime unless it changes a law or policy
 - Topics relevant to foreigners/immigrants in Denmark
-- Surprising or unusual Danish news that provides cultural insight
+- Warm, funny, uplifting, or fascinating Danish stories that brighten the feed (e.g. Christmas traditions, fighter jets in Christmas-tree formation, clever city/nature projects, Danish games/culture, free festivals)
 
-Do NOT pick: foreign local crimes/shootings/traffic accidents outside Denmark, sports results, celebrity gossip, weather, minor local incidents, routine municipal budgets, foreign internal party debates, or paywalled stubs.
+Do NOT pick: interactive Q&A widgets ("Spørg ..."), foreign local crimes/shootings/traffic accidents outside Denmark, sports results, celebrity gossip, weather, minor local incidents, routine municipal budgets, foreign internal party debates, or paywalled stubs.
 
 Return ONLY valid JSON: {"selected": [0, 5, 12]}
 If none are worth selecting, return: {"selected": []}
